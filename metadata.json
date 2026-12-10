@@ -1,0 +1,6 @@
+{
+  "name": "Thornthrone",
+  "description": "Real-time desert card arena game where living cacti kingdoms battle for the Thorn Throne.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
