@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ALL_CARDS, ARENA, CARDS, DEFAULT_DECK, MATCH_CONFIG, getDeckAverageCost, isValidDeck } from '../data/cards';
-import { isInRiverWater, isOnBridge, isPlacementValid, mirrorY } from './arena';
+import { computeMovementWaypoint, isInRiverWater, isOnBridge, isPlacementValid, mirrorY } from './arena';
 import { createInitialState, isDoubleSap, playCard, stepSimulation } from './engine';
 
 describe('Card definitions and deck validation', () => {
@@ -346,6 +346,81 @@ describe('Card level scaling & expanded desert card abilities', () => {
       stepSimulation(state);
     }
     expect(state.units.some((u) => u.team === 0 && u.cardId === 'thorn_squire')).toBe(true);
+  });
+});
+
+describe('Tower pathfinding & obstacle avoidance', () => {
+  it('routes ground troops around all six towers when spawned directly behind them', () => {
+    const cases: Array<{ team: 0 | 1; lane: 'left' | 'right' | 'throne'; spawnX: number; spawnY: number }> = [
+      { team: 0, lane: 'left', spawnX: 3.5, spawnY: 27.6 },
+      { team: 0, lane: 'right', spawnX: 14.5, spawnY: 27.6 },
+      { team: 0, lane: 'throne', spawnX: 9.0, spawnY: 30.8 },
+      { team: 1, lane: 'left', spawnX: 3.5, spawnY: 4.5 },
+      { team: 1, lane: 'right', spawnX: 14.5, spawnY: 4.5 },
+      { team: 1, lane: 'throne', spawnX: 9.0, spawnY: 1.2 },
+    ];
+
+    for (const c of cases) {
+      const state = createInitialState({ seed: 21 });
+      const tower = state.towers.find((t) => t.team === c.team && t.lane === c.lane)!;
+      state.players[c.team].hand[0] = 'boulder_cactus';
+      state.players[c.team].sap = 10;
+
+      expect(playCard(state, c.team, 0, c.spawnX, c.spawnY)).toBe(true);
+      const troop = state.units.find((u) => u.team === c.team && u.cardId === 'boulder_cactus')!;
+      expect(troop).toBeDefined();
+
+      // Boulder Cactus speed is 0.8 tiles/s (+1s deploy). Give generous 260 ticks (13s) to clear the tower and march past it.
+      for (let i = 0; i < 260; i++) {
+        stepSimulation(state);
+      }
+
+      // Should have cleanly passed the blocking tower toward the enemy side
+      if (c.team === 0) {
+        expect(troop.y, `${c.team} ${c.lane}`).toBeLessThan(tower.y - tower.radius);
+      } else {
+        expect(troop.y, `${c.team} ${c.lane}`).toBeGreaterThan(tower.y + tower.radius);
+      }
+    }
+  });
+
+  it('chooses the side toward arena center deterministically when behind a guard tower and leaves flying units unchanged', () => {
+    const state = createInitialState({ seed: 22 });
+    const leftWp = computeMovementWaypoint(3.5, 4.5, 3.5, 25.5, false, false, state.towers, 0.72, 't_0_left');
+    // Left guard tower is at x=3.5; arena center is x=9.0 so waypoint must steer right (+x)
+    expect(leftWp.wx).toBeGreaterThan(3.5);
+
+    const rightWp = computeMovementWaypoint(14.5, 4.5, 14.5, 25.5, false, false, state.towers, 0.72, 't_0_right');
+    // Right guard tower is at x=14.5; arena center is x=9.0 so waypoint must steer left (-x)
+    expect(rightWp.wx).toBeLessThan(14.5);
+
+    // Identical call produces identical result (deterministic, no Math.random)
+    expect(computeMovementWaypoint(3.5, 4.5, 3.5, 25.5, false, false, state.towers, 0.72, 't_0_left')).toEqual(leftWp);
+
+    // Flying units ignore towers and fly directly to target
+    const flyingWp = computeMovementWaypoint(3.5, 4.5, 3.5, 25.5, true, false, state.towers, 0.52, 't_0_left');
+    expect(flyingWp).toEqual({ wx: 3.5, wy: 25.5, jumpingRiver: false });
+  });
+
+  it('frees a ground troop pushed straight against its own tower by another troop', () => {
+    const state = createInitialState({ seed: 23 });
+    state.players[1].hand[0] = 'boulder_cactus';
+    state.players[1].hand[1] = 'thorn_squire';
+    state.players[1].sap = 10;
+
+    expect(playCard(state, 1, 0, 3.5, 4.5)).toBe(true);
+    expect(playCard(state, 1, 1, 3.5, 3.2)).toBe(true);
+
+    const tower = state.towers.find((t) => t.team === 1 && t.lane === 'left')!;
+    const boulder = state.units.find((u) => u.cardId === 'boulder_cactus')!;
+    const squire = state.units.find((u) => u.cardId === 'thorn_squire')!;
+
+    for (let i = 0; i < 240; i++) {
+      stepSimulation(state);
+    }
+
+    expect(boulder.y).toBeGreaterThan(tower.y + tower.radius);
+    expect(squire.y).toBeGreaterThan(tower.y + tower.radius);
   });
 });
 

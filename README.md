@@ -21,23 +21,23 @@ A real-time 1v1 desert card arena game built with TypeScript, HTML/CSS, Canvas 2
 ## Local Setup
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
-Run the test suite and strict type-check:
+Run the test suite (Vitest — use `bun run test`, not `bun test`) and strict type-check:
 
 ```bash
-npm test
-npm run lint
-npm run build
+bun run test
+bun run lint
+bun run build
 ```
 
 ## Deploying to GitHub Pages
 
-1. Push this repository to GitHub on the `main` branch (including `package-lock.json`).
+1. Push this repository to GitHub on the `main` branch (including `bun.lock`).
 2. Open **Settings → Pages** in your GitHub repository and set **Source** to **GitHub Actions**.
-3. The included `.github/workflows/deploy.yml` workflow automatically runs `npm ci`, `npm test`, `npm run build` (setting `VITE_BASE_PATH` to `/<REPO-NAME>/`), and deploys `dist/` using the official GitHub Pages actions.
+3. The included `.github/workflows/deploy.yml` workflow automatically runs `bun install --frozen-lockfile`, `bun run lint`, `bun run test`, `bun run build` (setting `VITE_BASE_PATH` to `/<REPO-NAME>/`), and deploys `dist/` using the official GitHub Pages actions.
 
 ## Limits of the P2P Model
 

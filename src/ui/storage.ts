@@ -10,14 +10,17 @@ const STORAGE_KEYS = {
   deck: 'thornthrone.deck.v1',
   name: 'thornthrone.name.v1',
   sound: 'thornthrone.sound.v1',
+  music: 'thornthrone.music.v1',
   difficulty: 'thornthrone.difficulty.v1',
   progression: 'thornthrone.progression.v1',
+  meta: 'thornthrone.meta.v1',
 } as const;
 
 export interface SavedPrefs {
   deck: CardId[];
   playerName: string;
   soundEnabled: boolean;
+  musicEnabled: boolean;
   botDifficulty: BotDifficulty;
   progression: ProgressionState;
 }
@@ -67,11 +70,12 @@ export function loadPrefs(): SavedPrefs {
   let deck: CardId[] = [...DEFAULT_DECK];
   let playerName = 'Sunrider';
   let soundEnabled = true;
+  let musicEnabled = true;
   let botDifficulty: BotDifficulty = 'medium';
   let progression = createInitialProgression();
 
   if (typeof localStorage === 'undefined') {
-    return { deck, playerName, soundEnabled, botDifficulty, progression };
+    return { deck, playerName, soundEnabled, musicEnabled, botDifficulty, progression };
   }
 
   try {
@@ -100,6 +104,10 @@ export function loadPrefs(): SavedPrefs {
     if (rawSound !== null) {
       soundEnabled = rawSound === 'true';
     }
+    const rawMusic = localStorage.getItem(STORAGE_KEYS.music);
+    if (rawMusic !== null) {
+      musicEnabled = rawMusic === 'true';
+    }
     const rawDiff = localStorage.getItem(STORAGE_KEYS.difficulty);
     if (rawDiff === 'easy' || rawDiff === 'medium' || rawDiff === 'hard') {
       botDifficulty = rawDiff;
@@ -108,7 +116,7 @@ export function loadPrefs(): SavedPrefs {
     // Ignore storage read failures in restricted contexts
   }
 
-  return { deck, playerName, soundEnabled, botDifficulty, progression };
+  return { deck, playerName, soundEnabled, musicEnabled, botDifficulty, progression };
 }
 
 export function saveDeck(deck: readonly CardId[]): void {
@@ -147,10 +155,38 @@ export function saveSoundEnabled(enabled: boolean): void {
   }
 }
 
+export function saveMusicEnabled(enabled: boolean): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.music, enabled ? 'true' : 'false');
+  } catch {
+    // Ignore storage write failures
+  }
+}
+
 export function saveBotDifficulty(diff: BotDifficulty): void {
   if (typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEYS.difficulty, diff);
+  } catch {
+    // Ignore storage write failures
+  }
+}
+
+export function readMetaStorage(): unknown {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.meta);
+    return raw ? (JSON.parse(raw) as unknown) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeMetaStorage(meta: unknown): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEYS.meta, JSON.stringify(meta));
   } catch {
     // Ignore storage write failures
   }

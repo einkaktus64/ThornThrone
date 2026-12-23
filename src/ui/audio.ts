@@ -3,6 +3,11 @@ import type { CardId } from '../data/cards';
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private enabled = true;
+  private musicEnabled = true;
+  private musicTimerId: number | null = null;
+  private musicStep = 0;
+  private musicOvertime = false;
+  private musicPlaying = false;
   private chestNodes = new Set<AudioScheduledSourceNode>();
 
   setEnabled(enabled: boolean): void {
@@ -12,6 +17,149 @@ export class SoundEngine {
 
   isEnabled(): boolean {
     return this.enabled;
+  }
+
+  setMusicEnabled(enabled: boolean): void {
+    this.musicEnabled = enabled;
+    if (!enabled) {
+      this.stopMusicLoopTimer();
+    } else if (this.musicPlaying) {
+      this.startMusicLoopTimer();
+    }
+  }
+
+  isMusicEnabled(): boolean {
+    return this.musicEnabled;
+  }
+
+  startMusic(overtime = false): void {
+    this.musicPlaying = true;
+    this.musicOvertime = overtime;
+    if (this.musicEnabled) {
+      this.startMusicLoopTimer();
+    }
+  }
+
+  setMusicIntensity(overtime: boolean): void {
+    if (this.musicOvertime === overtime) return;
+    this.musicOvertime = overtime;
+    if (this.musicPlaying && this.musicEnabled) {
+      this.stopMusicLoopTimer();
+      this.startMusicLoopTimer();
+    }
+  }
+
+  stopMusic(): void {
+    this.musicPlaying = false;
+    this.stopMusicLoopTimer();
+  }
+
+  private stopMusicLoopTimer(): void {
+    if (this.musicTimerId !== null) {
+      window.clearInterval(this.musicTimerId);
+      this.musicTimerId = null;
+    }
+  }
+
+  private startMusicLoopTimer(): void {
+    if (typeof window === 'undefined') return;
+    this.stopMusicLoopTimer();
+    // 112 BPM regular -> ~268ms per eighth note; 138 BPM overtime -> ~217ms per eighth note
+    const stepMs = this.musicOvertime ? 215 : 270;
+    this.playMusicBeat();
+    this.musicTimerId = window.setInterval(() => {
+      if (!this.musicEnabled || !this.musicPlaying) return;
+      this.playMusicBeat();
+    }, stepMs);
+  }
+
+  private ensureMusicContext(): AudioContext | null {
+    if (!this.musicEnabled || typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return null;
+      this.ctx = new Ctx();
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    return this.ctx;
+  }
+
+  private playMusicBeat(): void {
+    const ctx = this.ensureMusicContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const step = this.musicStep % 16;
+    this.musicStep = (this.musicStep + 1) % 16;
+
+    // Desert Phrygian-dominant pattern rooted on D3 (146.8 Hz)
+    const bassPattern = [146.8, 0, 146.8, 0, 155.6, 0, 146.8, 0, 130.8, 0, 146.8, 0, 185.0, 0, 155.6, 0];
+    const oudPattern = [
+      293.7, 311.1, 370.0, 392.0, 440.0, 392.0, 370.0, 311.1,
+      293.7, 370.0, 440.0, 466.2, 587.3, 466.2, 440.0, 370.0,
+    ];
+    const overtimeLead = [587.3, 0, 622.3, 587.3, 740.0, 0, 698.5, 587.3, 587.3, 0, 740.0, 784.0, 880.0, 0, 740.0, 622.3];
+
+    const bass = bassPattern[step];
+    if (bass > 0) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = this.musicOvertime ? 'sawtooth' : 'triangle';
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(this.musicOvertime ? 520 : 340, now);
+      osc.frequency.setValueAtTime(bass, now);
+      gain.gain.setValueAtTime(this.musicOvertime ? 0.045 : 0.036, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.19);
+      osc.connect(filter).connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.21);
+    }
+
+    // Pluck oud arp every step (brighter & slightly louder in overtime)
+    const note = oudPattern[step];
+    if (this.musicOvertime || step % 2 === 0 || step === 15) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(note, now);
+      gain.gain.setValueAtTime(this.musicOvertime ? 0.028 : 0.02, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    }
+
+    // Lead melody line during overtime
+    if (this.musicOvertime) {
+      const lead = overtimeLead[step];
+      if (lead > 0) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(lead, now);
+        gain.gain.setValueAtTime(0.024, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.19);
+      }
+    }
+
+    // Soft hand-drum kick on beats 0, 4, 8, 12 (+ extra syncopation in overtime)
+    if (step % 4 === 0 || (this.musicOvertime && (step === 6 || step === 14))) {
+      const kick = ctx.createOscillator();
+      const kGain = ctx.createGain();
+      kick.type = 'sine';
+      kick.frequency.setValueAtTime(this.musicOvertime ? 118 : 96, now);
+      kick.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+      kGain.gain.setValueAtTime(this.musicOvertime ? 0.055 : 0.038, now);
+      kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      kick.connect(kGain).connect(ctx.destination);
+      kick.start(now);
+      kick.stop(now + 0.12);
+    }
   }
 
   stopChestAudio(): void {

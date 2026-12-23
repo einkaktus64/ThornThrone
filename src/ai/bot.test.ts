@@ -28,4 +28,20 @@ describe('ArenaBot', () => {
       expect(played).toBe(true);
     }
   });
+
+  it('offsets heavy back-row spawns toward the arena center instead of behind a guard tower', () => {
+    const state = createInitialState({ seed: 101 });
+    const bot = new ArenaBot('medium', 1);
+
+    state.players[1].hand = ['boulder_cactus', 'desert_bolt', 'meteor_cactus', 'desert_bolt'];
+    state.players[1].sap = 10;
+
+    const cmd = bot.decide(state, 2.0);
+    expect(cmd).not.toBeNull();
+    expect(cmd!.handIndex).toBe(0);
+    // Must not spawn directly behind left (3.5) or right (14.5) guard tower
+    expect(Math.abs(cmd!.x - 3.5)).toBeGreaterThan(1.5);
+    expect(Math.abs(cmd!.x - 14.5)).toBeGreaterThan(1.5);
+    expect(playCard(state, cmd!.team, cmd!.handIndex, cmd!.x, cmd!.y)).toBe(true);
+  });
 });

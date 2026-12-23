@@ -1038,7 +1038,17 @@ export function stepSimulation(state: SimState, commands: readonly SimCommand[] 
       u.rampTargetId = null;
       u.rampStacks = 0;
 
-      const wp = computeMovementWaypoint(u.x, u.y, target.x, target.y, u.isFlying, u.canJumpRiver);
+      const wp = computeMovementWaypoint(
+        u.x,
+        u.y,
+        target.x,
+        target.y,
+        u.isFlying,
+        u.canJumpRiver,
+        state.towers,
+        u.radius,
+        'lane' in target ? target.id : null,
+      );
       u.isJumpingRiver = wp.jumpingRiver;
       let dx = wp.wx - u.x;
       let dy = wp.wy - u.y;
@@ -1054,9 +1064,14 @@ export function stepSimulation(state: SimState, commands: readonly SimCommand[] 
           const td = Math.hypot(tdx, tdy);
           const avoidDist = t.radius + u.radius + 0.45;
           if (td < avoidDist && td > 0.001) {
-            const push = (avoidDist - td) / avoidDist;
-            dx += (tdx / td) * push * 1.4;
-            dy += (tdy / td) * push * 1.4;
+            const ntx = tdx / td;
+            const nty = tdy / td;
+            const inward = -(dx * ntx + dy * nty);
+            if (inward > 0) {
+              const push = (avoidDist - td) / avoidDist;
+              dx += ntx * push * (0.6 + inward);
+              dy += nty * push * (0.6 + inward);
+            }
           }
         }
         const nLen = Math.hypot(dx, dy) || 1;

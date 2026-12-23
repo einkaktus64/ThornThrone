@@ -1583,3 +1583,398 @@ h3,
     transform: none;
   }
 }
+
+/* =========================================================
+   Phase 4: Progression, Arenas, Card Detail, Stats & Motion
+   ========================================================= */
+.screen-enter {
+  animation: screenSlideFade 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal-fade-in {
+  animation: modalFadeIn 0.18s ease-out both;
+}
+
+.modal-fade-in > .modal-card {
+  animation: modalPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes screenSlideFade {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.top-stats-btn {
+  min-height: 28px;
+  padding: 2px 9px;
+  border-radius: 8px;
+  border: 1.5px solid #9c6b43;
+  background: #3a2211;
+  color: #fef3c7;
+  font-family: "Bricolage Grotesque", system-ui, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.top-stats-btn:active {
+  transform: scale(0.96);
+}
+
+.coin-svg-sm {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+
+/* Arena Selector Strip */
+.arena-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.arena-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 2px solid rgba(67, 40, 20, 0.45);
+  background: rgba(255, 248, 235, 0.85);
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.arena-chip.selected {
+  border-color: #2563eb;
+  background: #fffdf7;
+  box-shadow: 0 2px 0 #1d4ed8;
+  transform: translateY(-2px);
+}
+
+.arena-chip.locked {
+  opacity: 0.58;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+.arena-swatch {
+  width: 100%;
+  height: 14px;
+  border-radius: 5px;
+  border: 1px solid rgba(41, 24, 11, 0.25);
+}
+
+.arena-chip-num {
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.arena-chip-req {
+  font-size: 0.64rem;
+  font-weight: 700;
+  color: var(--muted-ink);
+  line-height: 1;
+}
+
+/* Daily Reward & Quests */
+.daily-reward-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #fdf2dc;
+}
+
+.daily-reward-card.claimable {
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  border-color: #d97706;
+}
+
+.quest-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.quest-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1.5px solid #dec8a4;
+  background: #fffdf7;
+}
+
+.quest-item.ready {
+  border-color: #2563eb;
+  background: #eff6ff;
+}
+
+.quest-item.claimed {
+  opacity: 0.65;
+}
+
+/* Card Detail Modal */
+.card-detail-modal {
+  max-width: 390px;
+  gap: 10px;
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+.cd-art-box {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  border: 2px solid var(--wood-mid);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.cd-art-box .card-svg {
+  width: 48px;
+  height: 48px;
+}
+
+.cd-traits-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.cd-trait-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #432814;
+  background: #f5dfb8;
+  border: 1.5px solid #b4834d;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.cd-stats-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #fffdf7;
+  border: 1.5px solid #dec8a4;
+  border-radius: 12px;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.cd-stat-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.8rem;
+  padding: 2px 0;
+  border-bottom: 1px dashed rgba(107, 66, 34, 0.16);
+}
+
+.cd-stat-row:last-child {
+  border-bottom: none;
+}
+
+.cd-stat-label {
+  color: var(--muted-ink);
+  font-weight: 600;
+}
+
+.cd-stat-val {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.cd-stat-arrow {
+  color: var(--muted-ink);
+  margin: 0 2px;
+}
+
+.cd-stat-delta {
+  color: #15803d;
+  font-size: 0.72rem;
+}
+
+/* Stats & Match History Modal */
+.stats-modal-card {
+  max-width: 410px;
+  max-height: 88dvh;
+  gap: 10px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.stat-tile {
+  background: #fffdf7;
+  border: 1.5px solid #dec8a4;
+  border-radius: 10px;
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stat-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: var(--muted-ink);
+  text-transform: uppercase;
+}
+
+.stat-val {
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 250px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.history-empty {
+  font-size: 0.82rem;
+  color: var(--muted-ink);
+  background: #fffdf7;
+  border: 1.5px dashed #dec8a4;
+  border-radius: 10px;
+  padding: 16px 10px;
+}
+
+.history-row {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1.5px solid #dec8a4;
+  background: #fffdf7;
+}
+
+.history-row.outcome-win {
+  border-left: 4px solid #2563eb;
+}
+
+.history-row.outcome-loss {
+  border-left: 4px solid #dc2626;
+}
+
+.history-row.outcome-draw {
+  border-left: 4px solid #d97706;
+}
+
+.history-badge {
+  font-size: 0.66rem;
+  font-weight: 800;
+  padding: 3px 4px;
+  border-radius: 6px;
+  text-align: center;
+  background: #e5e7eb;
+  color: #1f2937;
+}
+
+.history-row.outcome-win .history-badge {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.history-row.outcome-loss .history-badge {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.history-row.outcome-draw .history-badge {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.unlock-callout {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #1e40af;
+  background: #dbeafe;
+  border: 1.5px solid #3b82f6;
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+.unlock-callout.quest {
+  color: #065f46;
+  background: #d1fae5;
+  border-color: #10b981;
+}
+
+@media (max-width: 400px) {
+  .match-topbar {
+    padding: 4px 5px;
+    gap: 4px;
+  }
+  .team-hud-side {
+    gap: 4px;
+  }
+  .crown-pip {
+    width: 12px;
+    height: 12px;
+  }
+  .timer-box {
+    padding: 2px 7px;
+  }
+  .timer-text {
+    font-size: 0.9rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-enter,
+  .modal-fade-in,
+  .modal-fade-in > .modal-card {
+    animation: none !important;
+  }
+  .arena-chip,
+  .top-stats-btn {
+    transition: none !important;
+  }
+}

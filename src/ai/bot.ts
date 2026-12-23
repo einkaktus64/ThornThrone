@@ -106,7 +106,9 @@ export class ArenaBot {
       spawnX = 9.0;
       spawnY = this.team === 1 ? 10.5 : 21.5;
     } else if (card.targetMode === 'buildings' || card.hp >= 1500) {
-      // Heavy tanks start near back of own side so Sap regenerates for support
+      // Heavy tanks start near back of own side, offset toward center to clear the guard tower
+      const centerOffset = pushLane === 'left' ? 2.4 : -2.4;
+      spawnX = laneX + centerOffset;
       spawnY = this.team === 1 ? 4.5 : 27.5;
     } else if (card.canJumpRiver) {
       spawnX = pushLane === 'left' ? 5.2 : 12.8;
