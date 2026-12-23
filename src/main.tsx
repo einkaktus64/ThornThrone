@@ -25,7 +25,6 @@ import {
   openChest,
   upgradeCard,
   type ChestTierId,
-  type OpenChestResult,
   type ProgressionState,
 } from './data/chests';
 import { SnapshotInterpolator } from './net/interpolator';
@@ -45,6 +44,7 @@ import { createInitialState, getRemainingSeconds, isDoubleSap, stepSimulation } 
 import type { SimCommand, SimState, TeamId } from './sim/types';
 import { SoundEngine } from './ui/audio';
 import { getCardArtSvg, getChestSvg, getCoinSvg, getCrownEmblemSvg, getSapDropSvg } from './ui/cardArt';
+import { launchChestOpening, type ChestOpeningHandle } from './ui/chestOpening';
 import {
   loadPrefs,
   saveBotDifficulty,
@@ -80,7 +80,7 @@ let botDifficulty: BotDifficulty = prefs.botDifficulty;
 let selectedDeckSwapSlot: number | null = null;
 let selectedInspectCard: CardId = activeDeck[0];
 let deckFilter: DeckFilter = 'all';
-let activeChestReveal: { result: OpenChestResult; step: number } | null = null;
+let activeChestOverlay: ChestOpeningHandle | null = null;
 
 // Match state
 let matchMode: MatchMode = 'bot';
@@ -217,6 +217,10 @@ function bindLobbyNav(): void {
         mpSession?.destroy();
         lastLobbySnapshot = null;
         lobbySubMode = 'choice';
+      }
+      if (activeChestOverlay) {
+        activeChestOverlay.destroy();
+        activeChestOverlay = null;
       }
       currentScreen = dest;
       renderScreen();
@@ -528,76 +532,6 @@ function renderShopScreen(): void {
   const pityRemaining = Math.max(1, MYTHIC_VAULT_PITY_THRESHOLD - progression.vaultOpensWithoutMythic);
   const unlockedTotal = getUnlockedCount(progression);
 
-  const renderRevealModal = () => {
-    if (!activeChestReveal) return '';
-    const { result, step } = activeChestReveal;
-    const finished = step >= result.pulls.length;
-
-    if (!finished) {
-      const pull = result.pulls[step];
-      const card = CARDS[pull.cardId];
-      const rMeta = RARITY_META[pull.rarity];
-      return `
-        <div class="modal-backdrop" id="chest-reveal-modal">
-          <div class="modal-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.82rem;font-weight:700;color:var(--muted-ink);">
-              <span>${result.chest.name}</span>
-              <span class="mono-num">Card ${step + 1} / ${result.pulls.length}</span>
-            </div>
-            <div class="reveal-card-stage" style="border-color:${rMeta.color};background:${rMeta.bgTint};">
-              <span style="font-size:0.78rem;font-weight:800;color:${rMeta.color};letter-spacing:0.06em;">
-                ${rMeta.label.toUpperCase()}
-              </span>
-              ${getCardArtSvg(pull.cardId)}
-              <strong style="font-size:1.25rem;">${card.name}</strong>
-              <span style="font-size:0.82rem;font-weight:700;color:${pull.isNewUnlock ? '#15803d' : '#1d4ed8'};">
-                ${
-                  pull.isNewUnlock
-                    ? 'NEW CARD UNLOCKED!'
-                    : `+1 Copy (Total: ${pull.copiesAfter} · Lv.${pull.levelAfter})`
-                }
-              </span>
-              <p style="margin:0;font-size:0.8rem;color:var(--muted-ink);">${card.description}</p>
-            </div>
-            <button type="button" id="btn-reveal-next" class="btn btn-battle">
-              ${step + 1 < result.pulls.length ? 'Next Card' : 'View Summary'}
-            </button>
-            ${
-              step + 1 < result.pulls.length
-                ? `<button type="button" id="btn-reveal-all" class="btn btn-secondary btn-sm">Reveal All</button>`
-                : ''
-            }
-          </div>
-        </div>
-      `;
-    }
-
-    return `
-      <div class="modal-backdrop" id="chest-reveal-modal">
-        <div class="modal-card" style="max-width:410px;">
-          ${getChestSvg(result.chest.id, true)}
-          <h2 style="margin:0;font-size:1.4rem;">${result.chest.name} Opened!</h2>
-          <div class="reveal-summary-grid">
-            ${result.pulls
-              .map(
-                (p) => `
-              <div class="reveal-mini-card" style="border-color:${RARITY_META[p.rarity].color};">
-                ${getCardArtSvg(p.cardId)}
-                <span style="font-size:0.65rem;font-weight:700;line-height:1.1;">${CARDS[p.cardId].name}</span>
-                <span style="font-size:0.62rem;font-weight:700;color:${p.isNewUnlock ? '#15803d' : RARITY_META[p.rarity].color};">
-                  ${p.isNewUnlock ? 'NEW!' : '+1'}
-                </span>
-              </div>
-            `,
-              )
-              .join('')}
-          </div>
-          <button type="button" id="btn-reveal-done" class="btn btn-primary">Collect & Continue</button>
-        </div>
-      </div>
-    `;
-  };
-
   appRoot.innerHTML = `
     <main class="shell-frame">
       ${renderLobbyTopBar()}
@@ -652,7 +586,6 @@ function renderShopScreen(): void {
         }).join('')}
       </div>
       ${renderLobbyBottomNav('shop')}
-      ${renderRevealModal()}
     </main>
   `;
 
@@ -660,40 +593,18 @@ function renderShopScreen(): void {
 
   appRoot.querySelectorAll<HTMLButtonElement>('[data-buy-chest]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (activeChestOverlay) return;
       const tier = btn.dataset.buyChest as ChestTierId;
       const res = openChest(progression, tier);
       if (!res) return;
       progression = res.nextState;
       saveProgression(progression);
-      activeChestReveal = { result: res, step: 0 };
-      sound.playChestOpen();
-      sound.playCardReveal(res.pulls[0].rarity);
+      // Update shop balance / pity counter once in the background; overlay runs independently
       renderShopScreen();
+      activeChestOverlay = launchChestOpening(res, sound, () => {
+        activeChestOverlay = null;
+      });
     });
-  });
-
-  document.getElementById('btn-reveal-next')?.addEventListener('click', () => {
-    if (!activeChestReveal) return;
-    activeChestReveal.step += 1;
-    if (activeChestReveal.step < activeChestReveal.result.pulls.length) {
-      sound.playCardReveal(activeChestReveal.result.pulls[activeChestReveal.step].rarity);
-    } else {
-      sound.playUiClick();
-    }
-    renderShopScreen();
-  });
-
-  document.getElementById('btn-reveal-all')?.addEventListener('click', () => {
-    if (!activeChestReveal) return;
-    sound.playUiClick();
-    activeChestReveal.step = activeChestReveal.result.pulls.length;
-    renderShopScreen();
-  });
-
-  document.getElementById('btn-reveal-done')?.addEventListener('click', () => {
-    sound.playUiClick();
-    activeChestReveal = null;
-    renderShopScreen();
   });
 }
 

@@ -81,6 +81,99 @@ export function getChestSvg(tier: ChestTierId, opened = false, className = 'ches
   `;
 }
 
+function getChestPalette(tier: ChestTierId) {
+  return tier === 'wooden'
+    ? { body: '#A16207', trim: '#78350F', band: '#94A3B8', gem: '#34D399', glow: '#FDE047', crack: '#FEF08A' }
+    : tier === 'gold'
+      ? { body: '#D97706', trim: '#92400E', band: '#FDE047', gem: '#38BDF8', glow: '#FEF08A', crack: '#7DD3FC' }
+      : { body: '#9F1239', trim: '#4C0519', band: '#FB7185', gem: '#FDE047', glow: '#FDA4AF', crack: '#FDE047' };
+}
+
+export function getChestBaseSvg(tier: ChestTierId, opened = false, className = 'chest-part-svg'): string {
+  const palette = getChestPalette(tier);
+  return `
+    <svg viewBox="0 0 88 76" class="${className}" aria-hidden="true">
+      <ellipse cx="44" cy="67" rx="28" ry="4.5" fill="#1F1209" opacity="0.32" />
+      ${
+        opened
+          ? `
+            <ellipse cx="44" cy="34" rx="26" ry="8" fill="#1F1209" stroke="#2B1B0E" stroke-width="2.5" />
+            <ellipse cx="44" cy="34" rx="21" ry="5.5" fill="${palette.glow}" opacity="0.95" />
+          `
+          : `
+            <ellipse cx="44" cy="34" rx="25" ry="5.5" fill="#1F1209" />
+          `
+      }
+      <rect x="12" y="34" width="64" height="34" rx="7" fill="${palette.body}" stroke="#2B1B0E" stroke-width="3" />
+      <rect x="22" y="34" width="8" height="34" rx="2" fill="${palette.band}" stroke="#2B1B0E" stroke-width="2" />
+      <rect x="58" y="34" width="8" height="34" rx="2" fill="${palette.band}" stroke="#2B1B0E" stroke-width="2" />
+      <rect x="37" y="37" width="14" height="14" rx="3.5" fill="${palette.gem}" stroke="#2B1B0E" stroke-width="2.2" />
+      <circle cx="44" cy="44" r="2.5" fill="#FFFBEB" />
+    </svg>
+  `;
+}
+
+export function getChestLidSvg(tier: ChestTierId, className = 'chest-part-svg'): string {
+  const palette = getChestPalette(tier);
+  return `
+    <svg viewBox="0 0 88 76" class="${className}" aria-hidden="true">
+      <path d="M12 32 Q44 9 76 32 L76 39 L12 39 Z" fill="${palette.trim}" stroke="#2B1B0E" stroke-width="3" stroke-linejoin="round" />
+      <path d="M18 31 Q44 15 70 31" fill="none" stroke="${palette.glow}" stroke-width="2" opacity="0.38" />
+      <rect x="22" y="23" width="8" height="16" rx="2.5" fill="${palette.band}" stroke="#2B1B0E" stroke-width="2" />
+      <rect x="58" y="23" width="8" height="16" rx="2.5" fill="${palette.band}" stroke="#2B1B0E" stroke-width="2" />
+      <rect x="39" y="28" width="10" height="10" rx="2.5" fill="${palette.band}" stroke="#2B1B0E" stroke-width="2" />
+    </svg>
+  `;
+}
+
+export function getChestCracksSvg(tier: ChestTierId, level: 1 | 2 | 3, className = 'chest-cracks-svg'): string {
+  const palette = getChestPalette(tier);
+  const paths: string[] = [];
+  if (level >= 1) {
+    paths.push(
+      `<path d="M44 26 L41 34 L47 40 L43 49" fill="none" stroke="${palette.crack}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />`,
+      `<path d="M44 26 L41 34 L47 40 L43 49" fill="none" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />`,
+    );
+  }
+  if (level >= 2) {
+    paths.push(
+      `<path d="M24 28 L31 35 L27 46 L33 56" fill="none" stroke="${palette.crack}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />`,
+      `<path d="M64 29 L57 37 L62 47 L55 57" fill="none" stroke="${palette.crack}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />`,
+      `<path d="M24 28 L31 35 L27 46 L33 56 M64 29 L57 37 L62 47 L55 57" fill="none" stroke="#FFFFFF" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />`,
+    );
+  }
+  if (level >= 3) {
+    paths.push(
+      `<path d="M13 36 L25 36 L34 32 L44 37 L54 32 L63 36 L75 36" fill="none" stroke="${palette.crack}" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />`,
+      `<path d="M44 16 L40 26 L48 31 M30 62 L38 52 L44 58 L52 51 L59 61" fill="none" stroke="${palette.crack}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />`,
+      `<path d="M13 36 L25 36 L34 32 L44 37 L54 32 L63 36 L75 36" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />`,
+    );
+  }
+  return `
+    <svg viewBox="0 0 88 76" class="${className}" aria-hidden="true">
+      ${paths.join('')}
+    </svg>
+  `;
+}
+
+export function getCardBackSvg(): string {
+  return `
+    <svg viewBox="0 0 120 160" class="card-back-svg" aria-hidden="true">
+      <rect x="6" y="6" width="108" height="148" rx="14" fill="#3B2314" stroke="#F59E0B" stroke-width="4" />
+      <rect x="14" y="14" width="92" height="132" rx="9" fill="#5C361C" stroke="#FDE68A" stroke-width="2" stroke-dasharray="6 4" />
+      <g opacity="0.22" stroke="#FDE68A" stroke-width="2">
+        <line x1="22" y1="22" x2="98" y2="138" />
+        <line x1="98" y1="22" x2="22" y2="138" />
+      </g>
+      <circle cx="60" cy="80" r="30" fill="#2B180A" stroke="#F59E0B" stroke-width="3" />
+      <path d="M40 94 L37 68 L51 79 L60 58 L69 79 L83 68 L80 94 Z"
+        fill="#FBBF24" stroke="#432814" stroke-width="2.5" stroke-linejoin="round" />
+      <rect x="40" y="92" width="40" height="8" rx="3" fill="#B45309" stroke="#432814" stroke-width="2" />
+      <circle cx="60" cy="80" r="4" fill="#10B981" stroke="#FFFBEB" stroke-width="1.2" />
+    </svg>
+  `;
+}
+
 export function getCardArtSvg(cardId: CardId): string {
   const accent = CARDS[cardId].accentColor;
   let glyph = '';
