@@ -193,6 +193,37 @@ export class EffectsPool {
     p.drag = 1;
   }
 
+  /** Cosmetic-only deploy flare for cards with Mastery Lv.3+ (Gold) or Lv.4 (Sunburst). */
+  spawnMasteryDeploy(x: number, y: number, masteryLevel: number): void {
+    if (masteryLevel < 3) return;
+    const isSunburst = masteryLevel >= 4;
+    this.spawnRing(x, y, isSunburst ? 2.4 : 1.8, '#FACC15', isSunburst ? 0.56 : 0.44, 0.25);
+    if (isSunburst) {
+      this.spawnRing(x, y, 1.65, '#FEF08A', 0.36, 0.15);
+    }
+    const count = this.reducedMotion ? 4 : isSunburst ? 16 : 10;
+    for (let i = 0; i < count; i++) {
+      const p = this.allocParticle();
+      const angle = (Math.PI * 2 * i) / count;
+      const spd = isSunburst ? 2.8 + (i % 2) * 0.9 : 2.1;
+      p.active = true;
+      p.kind = 'spark';
+      p.x = x;
+      p.y = y;
+      p.vx = Math.cos(angle) * spd;
+      p.vy = Math.sin(angle) * spd - 0.5;
+      p.maxLife = isSunburst ? 0.55 : 0.42;
+      p.life = p.maxLife;
+      p.size = isSunburst ? 0.19 : 0.15;
+      p.endSize = 0.04;
+      p.rotation = angle;
+      p.vRot = 6;
+      p.color = i % 2 === 0 ? '#FDE047' : '#F59E0B';
+      p.gravity = 0.9;
+      p.drag = 0.94;
+    }
+  }
+
   spawnDebris(x: number, y: number, count: number, colorA: string, colorB: string, speed = 3.8): void {
     const actual = this.reducedMotion ? Math.min(6, count) : count;
     for (let i = 0; i < actual; i++) {

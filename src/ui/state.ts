@@ -131,10 +131,10 @@ export function renderLobbyTopBar(): string {
         ${getCoinSvg()}
         <span>${appState.progression.coins}</span>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;font-size:0.78rem;font-weight:700;color:#f5dfb8;" class="mono-num">
-        <span>${unlocked}/${ALL_CARDS.length}</span>
+      <div style="display:flex;align-items:center;gap:7px;font-size:0.76rem;font-weight:700;color:#f5dfb8;" class="mono-num">
+        <span style="color:#fde68a;">🏆${appState.meta.trophies}</span>
         <span aria-hidden="true">·</span>
-        <span>${appState.progression.wins}W</span>
+        <span>${unlocked}/${ALL_CARDS.length}</span>
         <button type="button" id="btn-open-stats" class="top-stats-btn" aria-label="Open stats and match history">Stats</button>
       </div>
     </header>

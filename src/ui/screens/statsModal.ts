@@ -33,6 +33,10 @@ export function openStatsModal(): void {
 
       <div class="stat-grid mono-num">
         <div class="stat-tile">
+          <span class="stat-label">Trophies</span>
+          <strong class="stat-val" style="color:#1d4ed8;">🏆 ${appState.meta.trophies} (${appState.meta.bestTrophies})</strong>
+        </div>
+        <div class="stat-tile">
           <span class="stat-label">Win Rate</span>
           <strong class="stat-val" style="color:#1d4ed8;">${winRate}%</strong>
         </div>
@@ -51,10 +55,6 @@ export function openStatsModal(): void {
         <div class="stat-tile">
           <span class="stat-label">Chests</span>
           <strong class="stat-val">${stats.chestsOpened}</strong>
-        </div>
-        <div class="stat-tile">
-          <span class="stat-label">Upgrades</span>
-          <strong class="stat-val">${stats.cardsUpgraded}</strong>
         </div>
       </div>
 
@@ -75,6 +75,8 @@ export function openStatsModal(): void {
                   const arena = getArenaById(h.arenaId);
                   const badgeText = h.outcome === 'win' ? 'WIN' : h.outcome === 'loss' ? 'LOSS' : 'DRAW';
                   const modeLabel = h.mode === 'mp' ? '1v1 Online' : `Bot${h.difficulty ? ` · ${h.difficulty}` : ''}`;
+                  const tDelta = h.trophyDelta ?? 0;
+                  const tDeltaStr = `${tDelta >= 0 ? '+' : ''}${tDelta}🏆`;
                   return `
                     <div class="history-row outcome-${h.outcome}">
                       <span class="history-badge">${badgeText}</span>
@@ -88,7 +90,7 @@ export function openStatsModal(): void {
                       </div>
                       <div class="mono-num" style="text-align:right;font-size:0.78rem;font-weight:700;white-space:nowrap;">
                         <div>${h.crowns} - ${h.opponentCrowns} 👑</div>
-                        <div style="font-size:0.68rem;color:#92400e;">+${h.coinsEarned} · ${formatTime(h.durationSec)}</div>
+                        <div style="font-size:0.68rem;color:#92400e;">+${h.coinsEarned} · <span style="color:${tDelta >= 0 ? '#1d4ed8' : '#b91c1c'};">${tDeltaStr}</span> · ${formatTime(h.durationSec)}</div>
                       </div>
                     </div>
                   `;

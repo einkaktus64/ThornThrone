@@ -1978,3 +1978,467 @@ h3,
     transition: none !important;
   }
 }
+
+/* =========================================================
+   Phase 5: Trophy Road, Win Chest, Streaks, Mastery, Emotes & Reward Screen
+   ========================================================= */
+.banner-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(67, 40, 20, 0.85);
+  color: #fef3c7;
+  font-size: 0.74rem;
+  font-weight: 700;
+  border: 1.5px solid rgba(251, 191, 36, 0.55);
+}
+
+.streak-flame-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #b91c1c 0%, #ea580c 55%, #f59e0b 100%);
+  color: #fffbeb;
+  font-size: 0.74rem;
+  font-weight: 800;
+  border: 1.5px solid #fef08a;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.45);
+}
+
+.streak-flame {
+  display: inline-block;
+  transform-origin: center bottom;
+  animation: streakFlicker 0.9s ease-in-out infinite;
+}
+
+@keyframes streakFlicker {
+  0%, 100% { transform: scale(1) rotate(-3deg); }
+  50% { transform: scale(1.18) rotate(3deg); }
+}
+
+.trophy-road-card,
+.win-chest-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+  background: #fdf8ec;
+}
+
+.trophy-road-card.has-claim {
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  border-color: #2563eb;
+}
+
+.win-chest-card.ready {
+  background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%);
+  border-color: #d97706;
+}
+
+.win-chest-pulse {
+  animation: winChestPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes winChestPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}
+
+.rival-preview-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1.5px solid #dec8a4;
+  background: #fffdf7;
+}
+
+.rival-style-tag {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #9a3412;
+  background: #ffedd5;
+  border: 1.5px solid #fdba74;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+/* Reward Bars (shared by Reward Screen, Title Screen, Trophy Road) */
+.rw-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rw-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.rw-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: #e7d6ba;
+  overflow: hidden;
+  border: 1px solid rgba(67, 40, 20, 0.22);
+}
+
+.rw-bar-fill {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  transform-origin: left center;
+}
+
+.rw-bar-fill.blue {
+  background: linear-gradient(90deg, #3b82f6 0%, #1d4ed8 100%);
+}
+
+.rw-bar-fill.gold {
+  background: linear-gradient(90deg, #facc15 0%, #d97706 100%);
+}
+
+/* Reward Screen */
+.reward-score-box {
+  border-radius: 12px;
+  padding: 8px 6px;
+  border: 2px solid var(--wood-mid);
+  background: #fffdf7;
+}
+
+.reward-score-box.ally {
+  background: #eff6ff;
+  border-color: #60a5fa;
+}
+
+.reward-score-box.opp {
+  background: #fff7ed;
+  border-color: #fb923c;
+}
+
+.reward-stat-strip {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.reward-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: 1.5px solid #dec8a4;
+  background: #fffdf7;
+}
+
+.reward-pill.coins {
+  background: #fef9c3;
+  border-color: #eab308;
+}
+
+.reward-pill.trophies {
+  background: #eff6ff;
+  border-color: #60a5fa;
+}
+
+.reward-pill-label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted-ink);
+}
+
+.reward-bars-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1.5px solid #dec8a4;
+  background: #fffdf7;
+  text-align: left;
+}
+
+.mvp-card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 2px solid #dec8a4;
+  background: #fffdf7;
+}
+
+.mvp-art {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mvp-art .card-svg {
+  width: 44px;
+  height: 44px;
+}
+
+/* Golden Card Mastery Borders (cosmetic only) */
+.mastery-gold {
+  border-color: #eab308 !important;
+  box-shadow: 0 0 0 1.5px rgba(254, 240, 138, 0.9), 0 0 12px rgba(234, 179, 8, 0.55);
+  background: linear-gradient(160deg, #fffdf0 0%, #fef9c3 100%);
+  animation: masteryShimmer 2.6s ease-in-out infinite;
+}
+
+.mastery-gold-frame {
+  box-shadow: 0 0 0 2px rgba(254, 240, 138, 0.95), 0 14px 36px rgba(217, 119, 6, 0.35);
+}
+
+@keyframes masteryShimmer {
+  0%, 100% { box-shadow: 0 0 0 1.5px rgba(254, 240, 138, 0.85), 0 0 10px rgba(234, 179, 8, 0.42); }
+  50% { box-shadow: 0 0 0 2px rgba(254, 249, 195, 1), 0 0 16px rgba(245, 158, 11, 0.72); }
+}
+
+.deck-mastery-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 22px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: #92400e;
+  color: #fef08a;
+  border: 1.5px solid #facc15;
+  font-size: 0.58rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.cd-mastery-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: #fefce8;
+  border: 1.5px solid #eab308;
+}
+
+/* Trophy Road Modal & Cosmetics */
+.tr-modal-card {
+  max-width: 420px;
+  max-height: 88dvh;
+  gap: 10px;
+}
+
+.tr-milestone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  max-height: 54dvh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.tr-milestone-row {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  gap: 9px;
+  align-items: center;
+  padding: 8px 9px;
+  border-radius: 12px;
+  border: 1.5px solid #dec8a4;
+  background: #fffdf7;
+}
+
+.tr-milestone-row.ready {
+  border-color: #d97706;
+  background: linear-gradient(135deg, #fefce8 0%, #fef3c7 100%);
+}
+
+.tr-milestone-row.claimed {
+  opacity: 0.65;
+}
+
+.tr-reward-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: #fdf2dc;
+  border: 1.5px solid #d4b07e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tr-reward-icon .card-svg {
+  width: 38px;
+  height: 38px;
+}
+
+.tr-reward-icon .coin-svg {
+  width: 24px;
+  height: 24px;
+}
+
+.tr-skin-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 3px solid #593a1e;
+  display: block;
+}
+
+.tr-cosmetics-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 54dvh;
+  overflow-y: auto;
+}
+
+.cosmetic-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.cosmetic-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 6px;
+  border-radius: 12px;
+  border: 2px solid #dec8a4;
+  background: #fffdf7;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.cosmetic-chip.selected {
+  border-color: #2563eb;
+  background: #eff6ff;
+  box-shadow: 0 2px 0 #1d4ed8;
+}
+
+.cosmetic-chip.locked {
+  opacity: 0.56;
+  filter: grayscale(0.55);
+  cursor: not-allowed;
+}
+
+.cosmetic-swatch {
+  width: 42px;
+  height: 24px;
+  border-radius: 6px;
+  border: 2.5px solid #593a1e;
+  display: block;
+}
+
+.cosmetic-emote {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  border: 2px solid #10b981;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+}
+
+.cosmetic-name {
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.cosmetic-req {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--muted-ink);
+}
+
+/* Match Emote Trigger & Floating Bar */
+.emote-trigger-btn {
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 10px;
+  border: 2px solid #b4834d;
+  background: #fff8eb;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.emote-bar {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  max-width: calc(100% - 16px);
+  padding: 6px;
+  border-radius: 12px;
+  background: rgba(43, 24, 10, 0.92);
+  border: 2px solid #b4834d;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+}
+
+.emote-bar.hidden {
+  display: none;
+}
+
+.emote-choice-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1.5px solid #dec8a4;
+  background: #fff8eb;
+  color: var(--ink);
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .streak-flame,
+  .win-chest-pulse,
+  .mastery-gold {
+    animation: none !important;
+  }
+}
+

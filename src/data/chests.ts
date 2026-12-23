@@ -190,18 +190,12 @@ function pickCardOfRarity(
   return source[Math.min(source.length - 1, Math.max(0, idx))].id;
 }
 
-export function openChest(
-  state: ProgressionState,
+function rollChestDrops(
+  next: ProgressionState,
   tierId: ChestTierId,
-  random: () => number = Math.random,
-): OpenChestResult | null {
+  random: () => number,
+): OpenChestResult {
   const chest = CHESTS[tierId];
-  if (state.coins < chest.coinCost) {
-    return null;
-  }
-
-  const next = cloneProgression(state);
-  next.coins -= chest.coinCost;
   next.chestsOpened += 1;
 
   const forcePityMythic =
@@ -254,6 +248,30 @@ export function openChest(
     nextState: next,
     gotMythic,
   };
+}
+
+export function openChest(
+  state: ProgressionState,
+  tierId: ChestTierId,
+  random: () => number = Math.random,
+): OpenChestResult | null {
+  const chest = CHESTS[tierId];
+  if (state.coins < chest.coinCost) {
+    return null;
+  }
+  const next = cloneProgression(state);
+  next.coins -= chest.coinCost;
+  return rollChestDrops(next, tierId, random);
+}
+
+/** Opens an earned reward chest (e.g. 3-win chest) at zero coin cost using the exact honest drop odds. */
+export function openFreeChest(
+  state: ProgressionState,
+  tierId: ChestTierId = 'wooden',
+  random: () => number = Math.random,
+): OpenChestResult {
+  const next = cloneProgression(state);
+  return rollChestDrops(next, tierId, random);
 }
 
 export function canUpgradeCard(state: ProgressionState, cardId: CardId): boolean {

@@ -1,16 +1,27 @@
 import type { BotDifficulty } from '../../ai/bot';
+import { getPlayStyleLabel, pickBotProfileForTrophies } from '../../data/botProfiles';
 import { CARDS, getDeckAverageCost } from '../../data/cards';
+import { openFreeChest } from '../../data/chests';
 import {
   ARENAS,
+  WIN_CHEST_TARGET,
   claimDailyQuest,
   claimDailyReward,
+  consumeWinChest,
   ensureDailyQuests,
   getActiveArena,
+  getClaimableTrophyMilestones,
   getNextDailyRewardInfo,
   getNextLockedArena,
+  getNextTrophyMilestone,
+  getRankTitle,
+  getWinStreakBonus,
+  isArenaUnlocked,
+  recordChestOpenedInMeta,
   type ArenaId,
 } from '../../data/meta';
 import { getCardArtSvg, getCoinSvg, getCrownEmblemSvg } from '../cardArt';
+import { launchChestOpening } from '../chestOpening';
 import {
   appRoot,
   appState,
@@ -24,6 +35,7 @@ import {
 } from '../state';
 import { saveBotDifficulty, saveMusicEnabled, savePlayerName, saveProgression, saveSoundEnabled } from '../storage';
 import { startBotMatch } from './matchScreen';
+import { openTrophyRoadModal } from './trophyRoadModal';
 
 export function renderTitleScreen(): void {
   const refreshedMeta = ensureDailyQuests(appState.meta);
@@ -32,8 +44,24 @@ export function renderTitleScreen(): void {
     saveMeta();
   }
 
-  const activeArena = getActiveArena(appState.progression.wins, appState.meta.selectedArenaId);
-  const nextArena = getNextLockedArena(appState.progression.wins);
+  const trophies = appState.meta.trophies;
+  const peakTrophies = Math.max(trophies, appState.meta.bestTrophies);
+  const rankTitle = getRankTitle(trophies);
+  const activeArena = getActiveArena(appState.progression.wins, appState.meta.selectedArenaId, trophies);
+  const nextArena = getNextLockedArena(appState.progression.wins, trophies);
+  const nextMilestone = getNextTrophyMilestone(appState.meta);
+  const claimableMilestones = getClaimableTrophyMilestones(appState.meta);
+  const nextMilestonePct = nextMilestone ? Math.min(1, Math.max(0, peakTrophies / nextMilestone.trophies)) : 1;
+  const nextMilestoneRemain = nextMilestone ? Math.max(0, nextMilestone.trophies - peakTrophies) : 0;
+
+  const streak = appState.meta.stats.currentStreak;
+  const streakBonus = getWinStreakBonus(streak);
+
+  const winChestReady = appState.meta.winChestsReady;
+  const winChestProgress = appState.meta.winChestProgress;
+  const winChestPct = winChestReady > 0 ? 1 : winChestProgress / WIN_CHEST_TARGET;
+
+  const nextRival = pickBotProfileForTrophies(trophies, appState.meta.stats.totalMatches);
   const dailyInfo = getNextDailyRewardInfo(appState.meta);
   const quests = appState.meta.dailyQuests.items;
 
@@ -45,24 +73,87 @@ export function renderTitleScreen(): void {
           ${getCrownEmblemSvg()}
           <h1 class="hero-title">Thornthrone</h1>
           <p class="hero-subtitle">Arena ${activeArena.number} · ${escapeHtml(activeArena.name)}</p>
+          <div class="banner-meta-row">
+            <span class="rank-pill mono-num">🏆 ${trophies} · ${escapeHtml(rankTitle)}</span>
+            ${
+              streak >= 2
+                ? `<span class="streak-flame-badge mono-num" title="Win streak coin bonus">
+                    <span class="streak-flame" aria-hidden="true">🔥</span>
+                    <span>${streak} Streak · +${streakBonus}</span>
+                  </span>`
+                : ''
+            }
+          </div>
           <p style="margin:3px 0 0;font-size:0.74rem;font-weight:600;color:#4a2d15;opacity:0.9;">
-            ${escapeHtml(activeArena.tagline)}${nextArena ? ` · Next arena at ${nextArena.winsRequired} wins` : ' · All arenas unlocked'}
+            ${escapeHtml(activeArena.tagline)}${nextArena ? ` · Next at ${nextArena.winsRequired}W or ${nextArena.trophiesRequired}🏆` : ' · All arenas unlocked'}
           </p>
           <div class="arena-strip" role="group" aria-label="Select arena">
             ${ARENAS.map((arena) => {
-              const unlocked = appState.progression.wins >= arena.winsRequired;
+              const unlocked = isArenaUnlocked(arena, appState.progression.wins, trophies);
               const selected = activeArena.id === arena.id;
               return `
                 <button type="button" class="arena-chip ${selected ? 'selected' : ''} ${unlocked ? '' : 'locked'}"
                   data-arena-id="${arena.id}" ${unlocked ? '' : 'disabled'}
-                  title="${escapeHtml(arena.name)}${unlocked ? '' : ` (${arena.winsRequired} wins)`}">
+                  title="${escapeHtml(arena.name)}${unlocked ? '' : ` (${arena.winsRequired}W or ${arena.trophiesRequired} trophies)`}">
                   <span class="arena-swatch" style="background:linear-gradient(135deg, ${arena.theme.tileA} 0%, ${arena.theme.riverA} 100%);"></span>
                   <span class="arena-chip-num mono-num">A${arena.number}</span>
-                  <span class="arena-chip-req mono-num">${unlocked ? (selected ? 'Active' : 'Ready') : `${arena.winsRequired}W`}</span>
+                  <span class="arena-chip-req mono-num">${unlocked ? (selected ? 'Active' : 'Ready') : `${arena.trophiesRequired}🏆`}</span>
                 </button>
               `;
             }).join('')}
           </div>
+        </section>
+
+        <section class="panel-card trophy-road-card ${claimableMilestones.length > 0 ? 'has-claim' : ''}">
+          <div style="min-width:0;display:flex;flex-direction:column;gap:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;">
+              <span style="font-size:0.88rem;font-weight:800;color:#1e3a8a;">
+                ${
+                  claimableMilestones.length > 0
+                    ? `${claimableMilestones.length} Trophy ${claimableMilestones.length === 1 ? 'Reward' : 'Rewards'} Ready!`
+                    : nextMilestone
+                      ? `Next: ${escapeHtml(nextMilestone.reward.label)}`
+                      : 'Trophy Road Complete!'
+                }
+              </span>
+              <span class="mono-num" style="font-size:0.72rem;font-weight:700;color:var(--muted-ink);flex-shrink:0;">
+                ${nextMilestone ? `${peakTrophies}/${nextMilestone.trophies}` : 'MAX'}
+              </span>
+            </div>
+            <div class="rw-bar-track" style="height:8px;"><div class="rw-bar-fill blue" style="transform:scaleX(${nextMilestonePct.toFixed(3)});"></div></div>
+            <div style="font-size:0.72rem;font-weight:600;color:var(--muted-ink);">
+              ${
+                claimableMilestones.length > 0
+                  ? 'Tap Claim to unlock cards, skins, emotes & more!'
+                  : nextMilestone
+                    ? `${nextMilestoneRemain} trophies away · View skins & emotes`
+                    : 'Customize your unlocked Tower Skins & Emotes'
+              }
+            </div>
+          </div>
+          <button type="button" id="btn-open-trophy-road" class="btn ${claimableMilestones.length > 0 ? 'btn-battle' : 'btn-primary'} btn-sm" style="min-height:42px;white-space:nowrap;">
+            ${claimableMilestones.length > 0 ? `Claim (${claimableMilestones.length})` : 'Road'}
+          </button>
+        </section>
+
+        <section class="panel-card win-chest-card ${winChestReady > 0 ? 'ready' : ''}">
+          <div style="min-width:0;display:flex;flex-direction:column;gap:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:6px;">
+              <span style="font-size:0.88rem;font-weight:800;color:#78350f;">
+                ${winChestReady > 0 ? `Free Win Chest Ready! (${winChestReady})` : '3-Win Free Chest'}
+              </span>
+              <span class="mono-num" style="font-size:0.72rem;font-weight:700;color:#92400e;">
+                ${winChestReady > 0 ? '3/3' : `${winChestProgress}/${WIN_CHEST_TARGET}`}
+              </span>
+            </div>
+            <div class="rw-bar-track" style="height:8px;"><div class="rw-bar-fill gold" style="transform:scaleX(${winChestPct.toFixed(3)});"></div></div>
+            <div style="font-size:0.72rem;font-weight:600;color:var(--muted-ink);">
+              ${winChestReady > 0 ? 'Earned with victories · Honest Wooden Chest odds' : `${WIN_CHEST_TARGET - winChestProgress} more ${WIN_CHEST_TARGET - winChestProgress === 1 ? 'win' : 'wins'} for a free chest`}
+            </div>
+          </div>
+          <button type="button" id="btn-open-win-chest" class="btn ${winChestReady > 0 ? 'btn-battle win-chest-pulse' : 'btn-secondary'} btn-sm" ${winChestReady > 0 ? '' : 'disabled'} style="min-height:42px;white-space:nowrap;">
+            ${winChestReady > 0 ? 'Open Free' : `${winChestProgress}/${WIN_CHEST_TARGET}`}
+          </button>
         </section>
 
         <section class="panel-card" style="display:flex;flex-direction:column;gap:12px;">
@@ -88,6 +179,12 @@ export function renderTitleScreen(): void {
             </div>
           </div>
 
+          <div class="rival-preview-row">
+            <span style="font-size:0.74rem;font-weight:700;color:var(--muted-ink);">Next Rival:</span>
+            <strong style="font-size:0.8rem;color:var(--ink);">${escapeHtml(nextRival.name)}</strong>
+            <span class="rival-style-tag">${escapeHtml(getPlayStyleLabel(nextRival.playStyle))}</span>
+          </div>
+
           <button type="button" id="btn-play-bot" class="btn btn-battle" data-start="true">
             Battle vs Bot
           </button>
@@ -103,7 +200,7 @@ export function renderTitleScreen(): void {
               Daily Reward · Day ${dailyInfo.nextStreakDay}/7
             </div>
             <div style="font-size:0.75rem;color:var(--muted-ink);font-weight:600;">
-              ${dailyInfo.claimable ? `Claim +${dailyInfo.coins} Coins now to build your streak!` : 'Claimed today · Come back tomorrow for the next bonus'}
+              ${dailyInfo.claimable ? `Claim +${dailyInfo.coins} Coins · Missing a day loses nothing!` : 'Claimed today · Missing a day loses nothing!'}
             </div>
           </div>
           <button type="button" id="btn-claim-daily" class="btn ${dailyInfo.claimable ? 'btn-battle' : 'btn-secondary'} btn-sm" ${dailyInfo.claimable ? '' : 'disabled'} style="min-height:40px;white-space:nowrap;">
@@ -180,6 +277,26 @@ export function renderTitleScreen(): void {
       sound.playUiClick();
       appState.meta = { ...appState.meta, selectedArenaId: id };
       saveMeta();
+      renderTitleScreen();
+    });
+  });
+
+  document.getElementById('btn-open-trophy-road')?.addEventListener('click', () => {
+    sound.playUiClick();
+    openTrophyRoadModal('road');
+  });
+
+  document.getElementById('btn-open-win-chest')?.addEventListener('click', () => {
+    if (appState.activeChestOverlay) return;
+    const nextMeta = consumeWinChest(appState.meta);
+    if (!nextMeta) return;
+    appState.meta = recordChestOpenedInMeta(nextMeta);
+    saveMeta();
+    const res = openFreeChest(appState.progression, 'wooden');
+    appState.progression = res.nextState;
+    saveProgression(appState.progression);
+    appState.activeChestOverlay = launchChestOpening(res, sound, () => {
+      appState.activeChestOverlay = null;
       renderTitleScreen();
     });
   });

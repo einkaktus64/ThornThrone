@@ -13,7 +13,7 @@ import {
   type CardRarity,
 } from '../../data/cards';
 import { canUpgradeCard, upgradeCard } from '../../data/chests';
-import { recordCardUpgradeInMeta } from '../../data/meta';
+import { getCardMasteryInfo, recordCardUpgradeInMeta } from '../../data/meta';
 import { getCardArtSvg } from '../cardArt';
 import {
   appRoot,
@@ -127,13 +127,23 @@ function renderCardDetailModal(card: CardDefinition): string {
   const canUp = canUpgradeCard(appState.progression, card.id);
   const traits = getCardTraits(card);
   const copyPct = upgradeReq ? Math.min(1, entry.copies / upgradeReq.copiesNeeded) : 1;
+  const mastery = getCardMasteryInfo(appState.meta.cardMastery[card.id] ?? 0);
+  const masteryPct = mastery.progress;
+  const masteryPerk =
+    mastery.level >= 4
+      ? 'Cosmetic: Gold Border + Sunburst Spawn'
+      : mastery.level >= 3
+        ? 'Cosmetic: Gold Border + Spawn Sparks'
+        : mastery.level >= 2
+          ? 'Cosmetic: Golden Rim at Lv.3'
+          : 'Play in battle to level mastery (cosmetic only)';
 
   return `
     <div class="modal-backdrop modal-fade-in" id="card-detail-backdrop">
-      <div class="modal-card card-detail-modal" style="border-color:${rarityMeta.color};" role="dialog" aria-modal="true" aria-label="${escapeHtml(card.name)} details">
+      <div class="modal-card card-detail-modal ${mastery.hasGoldBorder ? 'mastery-gold-frame' : ''}" style="border-color:${mastery.hasGoldBorder ? '#eab308' : rarityMeta.color};" role="dialog" aria-modal="true" aria-label="${escapeHtml(card.name)} details">
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;text-align:left;">
           <div style="display:flex;align-items:center;gap:10px;">
-            <div class="cd-art-box" style="background:${rarityMeta.bgTint};border-color:${rarityMeta.borderTint};">
+            <div class="cd-art-box ${mastery.hasGoldBorder ? 'mastery-gold' : ''}" style="background:${rarityMeta.bgTint};border-color:${mastery.hasGoldBorder ? '#eab308' : rarityMeta.borderTint};">
               ${getCardArtSvg(card.id)}
             </div>
             <div>
@@ -160,6 +170,21 @@ function renderCardDetailModal(card: CardDefinition): string {
         <div class="cd-stats-panel">
           ${renderStatRows(card, entry.unlocked ? entry.level : 1, nextLevel)}
         </div>
+
+        ${
+          entry.unlocked
+            ? `
+              <div class="cd-mastery-box">
+                <div style="display:flex;justify-content:space-between;font-size:0.78rem;font-weight:700;" class="mono-num">
+                  <span style="color:#92400e;">★ Mastery Lv.${mastery.level}${mastery.hasGoldBorder ? ' · Gold' : ''}</span>
+                  <span style="color:var(--muted-ink);">${mastery.plays}${mastery.nextTarget !== null ? ` / ${mastery.nextTarget} plays` : ' plays · MAX'}</span>
+                </div>
+                <span class="copy-bar-track" style="height:7px;"><span class="copy-bar-fill" style="display:block;transform:scaleX(${masteryPct.toFixed(2)});background:#eab308;"></span></span>
+                <span style="font-size:0.72rem;color:var(--muted-ink);text-align:left;">${masteryPerk}</span>
+              </div>
+            `
+            : ''
+        }
 
         ${
           entry.unlocked && upgradeReq
@@ -220,10 +245,12 @@ export function renderDeckScreen(): void {
         ? appState.selectedDeckSwapSlot === opts.slotIdx
         : appState.selectedInspectCard === id && appState.selectedDeckSwapSlot === null;
     const copyPct = req ? Math.min(1, entry.copies / req.copiesNeeded) : 1;
+    const mastery = getCardMasteryInfo(appState.meta.cardMastery[id] ?? 0);
     const classes = [
       'deck-card-btn',
       `rarity-${card.rarity}`,
       !entry.unlocked ? 'locked' : '',
+      entry.unlocked && mastery.hasGoldBorder ? 'mastery-gold' : '',
       isSel ? 'selected' : '',
     ]
       .filter(Boolean)
@@ -233,6 +260,7 @@ export function renderDeckScreen(): void {
       <button type="button" class="${classes}"
         ${opts.slotIdx !== undefined ? `data-deck-slot="${opts.slotIdx}"` : `data-reserve-id="${id}"`}>
         <span class="deck-cost-badge mono-num">${card.cost}</span>
+        ${entry.unlocked && mastery.level >= 1 ? `<span class="deck-mastery-badge mono-num" title="Mastery Lv.${mastery.level}">★${mastery.level}</span>` : ''}
         ${getCardArtSvg(id)}
         <span class="deck-card-name">${card.name}</span>
         ${

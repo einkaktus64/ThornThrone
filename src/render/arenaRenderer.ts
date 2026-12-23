@@ -32,6 +32,22 @@ export interface ArenaThemePalette {
   rippleColor: string;
 }
 
+export interface TowerSkinPalette {
+  baseColor: string;
+  baseStroke: string;
+  trimColor: string;
+  crestColor: string;
+  crownColor: string;
+  canopyColor: string;
+}
+
+export interface ActiveEmoteBubble {
+  symbol: string;
+  label: string;
+  alpha: number;
+  team: TeamId;
+}
+
 export interface RenderOptions {
   viewerTeam: TeamId;
   timeSec: number;
@@ -40,6 +56,8 @@ export interface RenderOptions {
   showPlacementZones?: CardId | null;
   banner?: ArenaBanner | null;
   arenaTheme?: ArenaThemePalette;
+  playerTowerSkin?: TowerSkinPalette;
+  emoteBubble?: ActiveEmoteBubble | null;
 }
 
 const TEAM_COLORS = {
@@ -77,7 +95,17 @@ export function renderArena(
   state: SimState,
   options: RenderOptions,
 ): void {
-  const { viewerTeam, timeSec, effects, dragPreview, showPlacementZones, banner, arenaTheme } = options;
+  const {
+    viewerTeam,
+    timeSec,
+    effects,
+    dragPreview,
+    showPlacementZones,
+    banner,
+    arenaTheme,
+    playerTowerSkin,
+    emoteBubble,
+  } = options;
   const tile = Math.min(width / ARENA.width, height / ARENA.height);
   const offsetX = (width - ARENA.width * tile) * 0.5;
   const offsetY = (height - ARENA.height * tile) * 0.5;
@@ -114,7 +142,7 @@ export function renderArena(
     const dy = toDisplayY(t.y, viewerTeam);
     drawList.push({
       sortY: dy,
-      draw: () => drawTower(ctx, t, viewerTeam, timeSec, state),
+      draw: () => drawTower(ctx, t, viewerTeam, timeSec, state, t.team === viewerTeam ? playerTowerSkin : undefined),
     });
   }
 
@@ -142,6 +170,10 @@ export function renderArena(
 
   if (dragPreview) {
     drawDragPreview(ctx, state, viewerTeam, dragPreview);
+  }
+
+  if (emoteBubble && emoteBubble.alpha > 0.02) {
+    drawEmoteBubble(ctx, emoteBubble, viewerTeam);
   }
 
   if (banner && banner.alpha > 0.02) {
@@ -438,6 +470,7 @@ function drawTower(
   viewerTeam: TeamId,
   timeSec: number,
   state: SimState,
+  skin?: TowerSkinPalette,
 ): void {
   const dy = toDisplayY(tower.y, viewerTeam);
   const pal = getDisplayTeamPalette(tower.team, viewerTeam);
@@ -459,6 +492,13 @@ function drawTower(
     return;
   }
 
+  const baseColor = skin?.baseColor ?? '#C99E67';
+  const baseStroke = skin?.baseStroke ?? '#593A1E';
+  const trimColor = skin?.trimColor ?? '#78350F';
+  const crestColor = skin?.crestColor ?? '#EAB308';
+  const crownColor = skin?.crownColor ?? '#F59E0B';
+  const canopyColor = skin?.canopyColor ?? '#3B8E44';
+
   ctx.save();
   ctx.translate(tower.x, dy);
 
@@ -467,8 +507,8 @@ function drawTower(
   ctx.ellipse(0.12, 0.22, tower.radius * 1.04, tower.radius * 0.92, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = tower.hitFlashTimer > 0 ? '#FFFFFF' : '#C99E67';
-  ctx.strokeStyle = '#593A1E';
+  ctx.fillStyle = tower.hitFlashTimer > 0 ? '#FFFFFF' : baseColor;
+  ctx.strokeStyle = baseStroke;
   ctx.lineWidth = 0.1;
   ctx.beginPath();
   ctx.roundRect(-tower.radius * 0.95, -tower.radius * 0.9, tower.radius * 1.9, tower.radius * 1.8, 0.35);
@@ -491,7 +531,7 @@ function drawTower(
   }
 
   if (isThrone) {
-    ctx.fillStyle = '#F59E0B';
+    ctx.fillStyle = crownColor;
     ctx.beginPath();
     ctx.moveTo(-0.7, -0.2);
     ctx.lineTo(-0.45, -0.85);
@@ -500,12 +540,11 @@ function drawTower(
     ctx.lineTo(0.7, -0.2);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = '#78350F';
+    ctx.strokeStyle = trimColor;
     ctx.lineWidth = 0.08;
     ctx.stroke();
 
     if (tower.active) {
-      // Rotating cactus thorn cannon barrel
       ctx.save();
       ctx.rotate(aimAngle);
       ctx.fillStyle = '#334155';
@@ -514,7 +553,7 @@ function drawTower(
       ctx.restore();
     }
 
-    ctx.fillStyle = tower.active ? '#3B8E44' : '#588157';
+    ctx.fillStyle = tower.active ? canopyColor : '#588157';
     ctx.beginPath();
     ctx.arc(0, 0.18, 0.65, 0, Math.PI * 2);
     ctx.fill();
@@ -535,7 +574,6 @@ function drawTower(
       ctx.moveTo(0.1, 0.14);
       ctx.lineTo(0.32, 0.14);
       ctx.stroke();
-      // Floating Zzz
       ctx.save();
       ctx.translate(0.55, -0.55 - ((timeSec * 0.4) % 0.45));
       ctx.scale(1 / 28, 1 / 28);
@@ -545,17 +583,16 @@ function drawTower(
       ctx.restore();
     }
   } else {
-    // Guard Tower rotating archer bow/crest
-    ctx.fillStyle = '#EAB308';
+    ctx.fillStyle = crestColor;
     ctx.beginPath();
     ctx.arc(0, 0, tower.radius * 0.48, 0, Math.PI * 2);
     ctx.fill();
     ctx.save();
     ctx.rotate(aimAngle);
-    ctx.fillStyle = '#78350F';
+    ctx.fillStyle = trimColor;
     ctx.fillRect(0.15, -0.1, 0.55, 0.2);
     ctx.restore();
-    ctx.fillStyle = '#3B8E44';
+    ctx.fillStyle = canopyColor;
     ctx.beginPath();
     ctx.arc(0, -0.05 + Math.sin(timeSec * 3 + tower.x) * 0.03, 0.38, 0, Math.PI * 2);
     ctx.fill();
@@ -1612,5 +1649,28 @@ function drawCenterBanner(ctx: CanvasRenderingContext2D, banner: ArenaBanner): v
     ctx.fillStyle = '#FFFBEB';
     ctx.fillText(banner.subtext, 0, 14);
   }
+  ctx.restore();
+}
+
+function drawEmoteBubble(ctx: CanvasRenderingContext2D, emote: ActiveEmoteBubble, viewerTeam: TeamId): void {
+  const isAlly = emote.team === viewerTeam;
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, emote.alpha));
+  ctx.translate(ARENA.width / 2, isAlly ? ARENA.height - 6.8 : 6.8);
+  ctx.scale(1 / 22, 1 / 22);
+
+  ctx.fillStyle = '#FFF8EB';
+  ctx.strokeStyle = '#432814';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.roundRect(-64, -28, 128, 48, 16);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = '700 20px "Bricolage Grotesque", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#29180B';
+  ctx.fillText(`${emote.symbol} ${emote.label}`, 0, -4);
   ctx.restore();
 }

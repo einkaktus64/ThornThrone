@@ -1,4 +1,5 @@
 import { ARENA, CARDS, type CardId } from '../data/cards';
+import type { BotPlayStyle } from '../data/botProfiles';
 import { isPlacementValid } from '../sim/arena';
 import type { SimCommand, SimState, TeamId, UnitState } from '../sim/types';
 
@@ -16,11 +17,13 @@ const DIFFICULTY_PARAMS: Record<
 export class ArenaBot {
   private readonly difficulty: BotDifficulty;
   private readonly team: TeamId;
+  private readonly playStyle: BotPlayStyle;
   private cooldown = 1.2;
 
-  constructor(difficulty: BotDifficulty, team: TeamId = 1) {
+  constructor(difficulty: BotDifficulty, team: TeamId = 1, playStyle: BotPlayStyle = 'balanced') {
     this.difficulty = difficulty;
     this.team = team;
+    this.playStyle = playStyle;
   }
 
   /**
@@ -66,9 +69,16 @@ export class ArenaBot {
       }
     }
 
-    // 3. Save Sap for coordinated attacks when unthreatened
+    // 3. Save Sap for coordinated attacks when unthreatened (tuned by playStyle)
     const hasBuilding = state.units.some((u) => u.team === this.team && u.kind === 'building');
-    if (me.sap < params.minSapForPush && me.sap < 9.2) {
+    const styleSapDelta =
+      this.playStyle === 'aggressive' || this.playStyle === 'swarm'
+        ? -1.5
+        : this.playStyle === 'control' || this.playStyle === 'siege'
+          ? 1.0
+          : 0;
+    const minSap = Math.max(3, Math.min(8.5, params.minSapForPush + styleSapDelta));
+    if (me.sap < minSap && me.sap < 9.2) {
       return null;
     }
 
@@ -224,6 +234,10 @@ export class ArenaBot {
         score += 6;
       }
       if (card.id === 'root_nest') score += 4;
+      if (this.playStyle === 'aggressive' && card.speed >= 1.4) score += 5;
+      if (this.playStyle === 'swarm' && card.count >= 2) score += 6;
+      if (this.playStyle === 'siege' && (card.kind === 'building' || card.hp >= 1400)) score += 6;
+      if (this.playStyle === 'control' && card.range >= 4) score += 5;
 
       if (score > bestScore) {
         bestScore = score;

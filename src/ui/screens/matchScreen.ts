@@ -1,7 +1,24 @@
 import { ArenaBot } from '../../ai/bot';
-import { ARENA, CARDS, DEFAULT_DECK, MATCH_CONFIG, type CardId } from '../../data/cards';
-import { CHESTS, calculateMatchCoinReward, getCardLevelsMap } from '../../data/chests';
-import { getActiveArena, getUnlockedArenas, recordMatchInMeta } from '../../data/meta';
+import { getBotDifficultyForTrophies, getPlayStyleLabel, pickBotProfileForTrophies, type BotProfile } from '../../data/botProfiles';
+import { ARENA, CARDS, DEFAULT_DECK, MATCH_CONFIG, RARITY_META, type CardId } from '../../data/cards';
+import { CHESTS, calculateMatchCoinReward, getCardLevelsMap, openFreeChest } from '../../data/chests';
+import {
+  MIN_MP_REWARD_DURATION_SEC,
+  WIN_CHEST_TARGET,
+  consumeWinChest,
+  getActiveArena,
+  getActiveTowerSkin,
+  getCardMasteryInfo,
+  getClaimableTrophyMilestones,
+  getEmoteById,
+  getNextTrophyMilestone,
+  getRankTitle,
+  getUnlockedArenas,
+  getUnlockedEmotes,
+  getWinStreakBonus,
+  recordChestOpenedInMeta,
+  recordMatchInMeta,
+} from '../../data/meta';
 import { SnapshotInterpolator } from '../../net/interpolator';
 import type { LobbySnapshot } from '../../net/multiplayer';
 import {
@@ -11,12 +28,13 @@ import {
   type GuestSnapshot,
 } from '../../net/protocol';
 import { SimClock } from '../../net/simClock';
-import { renderArena, toWorldY, type ArenaBanner, type DragPreviewState } from '../../render/arenaRenderer';
+import { renderArena, toWorldY, type ActiveEmoteBubble, type ArenaBanner, type DragPreviewState } from '../../render/arenaRenderer';
 import { EffectsPool } from '../../render/particles';
 import { isPlacementValid } from '../../sim/arena';
 import { createInitialState, getRemainingSeconds, isDoubleSap, stepSimulation } from '../../sim/engine';
 import type { SimCommand, SimState, TeamId } from '../../sim/types';
 import { getCardArtSvg, getCoinSvg, getSapDropSvg } from '../cardArt';
+import { launchChestOpening } from '../chestOpening';
 import {
   appRoot,
   appState,
@@ -30,15 +48,6 @@ import {
   type MatchMode,
 } from '../state';
 import { saveMusicEnabled, saveProgression, saveSoundEnabled } from '../storage';
-
-const BOT_DECK_POOL: readonly CardId[][] = [
-  [...DEFAULT_DECK],
-  ['shell_snail', 'gale_vulture', 'dash_lizard', 'glow_beetles', 'scorpion_hunter', 'root_nest', 'needle_rain', 'oasis_spring'],
-  ['boulder_cactus', 'fire_blossom', 'needle_archers', 'sand_fleas', 'dash_lizard', 'thorn_launcher', 'desert_bolt', 'meteor_cactus'],
-  ['cactus_guard', 'dune_slingers', 'pebble_pups', 'camel_lancer', 'sun_totem', 'barrel_roller', 'quicksand_trap', 'vulture_flock'],
-  ['pharaoh_saguaro', 'mirage_weaver', 'sandworm', 'sunbeam_prism', 'canyon_cannon', 'dune_slingers', 'sands_of_time', 'pebble_pups'],
-  ['thorn_colossus', 'solar_phoenix', 'cactus_guard', 'pebble_pups', 'sunbeam_prism', 'barrel_roller', 'quicksand_trap', 'needle_archers'],
-];
 
 // Match state
 let matchMode: MatchMode = 'bot';
@@ -60,6 +69,17 @@ let bannerTimer = 0;
 let activeBanner: ArenaBanner | null = null;
 let doubleSapAnnounced = false;
 let overtimeAnnounced = false;
+
+// Visual-only match moments & MVP tracking (never touches simulation determinism or P2P)
+let currentBotProfile: BotProfile | null = null;
+let slowMoTimer = 0;
+let emoteTimer = 0;
+let activeEmote: ActiveEmoteBubble | null = null;
+let emotePickerOpen = false;
+let recentDeployTimestamps: number[] = [];
+let matchCardPlays: Partial<Record<CardId, number>> = {};
+let matchCardScore: Partial<Record<CardId, number>> = {};
+let rewardCountRafId: number | null = null;
 
 let selectedHandIndex: number | null = null;
 let dragState: {
@@ -118,6 +138,10 @@ export function stopMatchLoops(): void {
     cancelAnimationFrame(rafId);
     rafId = null;
   }
+  if (rewardCountRafId !== null) {
+    cancelAnimationFrame(rewardCountRafId);
+    rewardCountRafId = null;
+  }
   effects.clear();
   pendingCommands = [];
   selectedHandIndex = null;
@@ -125,6 +149,13 @@ export function stopMatchLoops(): void {
   dragPreview = null;
   activeBanner = null;
   bannerTimer = 0;
+  slowMoTimer = 0;
+  emoteTimer = 0;
+  activeEmote = null;
+  emotePickerOpen = false;
+  recentDeployTimestamps = [];
+  matchCardPlays = {};
+  matchCardScore = {};
   doubleSapAnnounced = false;
   overtimeAnnounced = false;
   lastRenderedHandKey = '';
@@ -135,12 +166,12 @@ export function stopMatchLoops(): void {
   removeDragGhost();
 }
 
-function buildBotDeckLevels(botDeck: readonly CardId[], playerDeck: readonly CardId[]): Partial<Record<CardId, number>> {
-  if (appState.botDifficulty === 'easy') return {};
+function buildBotDeckLevels(botDeck: readonly CardId[], playerDeck: readonly CardId[], diff: 'easy' | 'medium' | 'hard'): Partial<Record<CardId, number>> {
+  if (diff === 'easy') return {};
   const avgLvl =
     playerDeck.reduce((sum, id) => sum + (appState.progression.collection[id]?.level ?? 1), 0) / playerDeck.length;
   const targetLvl =
-    appState.botDifficulty === 'medium'
+    diff === 'medium'
       ? Math.max(1, Math.min(3, Math.round(avgLvl - 0.5)))
       : Math.max(1, Math.min(4, Math.round(avgLvl)));
   if (targetLvl <= 1) return {};
@@ -156,18 +187,24 @@ export function startBotMatch(): void {
   paused = false;
   matchEndShown = false;
   matchRewardClaimed = false;
-  bot = new ArenaBot(appState.botDifficulty, 1);
-  const botDeck = BOT_DECK_POOL[Math.floor(Math.random() * BOT_DECK_POOL.length)];
+  const trophies = appState.meta.trophies;
+  const effectiveDiff = getBotDifficultyForTrophies(trophies, appState.botDifficulty);
+  const seed = Math.floor(Math.random() * 0xffffffff);
+  const profile = pickBotProfileForTrophies(trophies, seed);
+  currentBotProfile = profile;
+  appState.botDifficulty = effectiveDiff;
+  bot = new ArenaBot(effectiveDiff, 1, profile.playStyle);
+  const botDeck = [...profile.deck];
   const myLevels = getCardLevelsMap(appState.progression);
-  const botLevels = buildBotDeckLevels(botDeck, appState.activeDeck);
+  const botLevels = buildBotDeckLevels(botDeck, appState.activeDeck, effectiveDiff);
   simState = createInitialState({
-    seed: Math.floor(Math.random() * 0xffffffff),
+    seed,
     decks: [appState.activeDeck, botDeck],
     deckLevels: [myLevels, botLevels],
   });
   appState.currentScreen = 'match';
   setBodyState('playing');
-  showCenterBanner('BATTLE!', '#FACC15', 'Claim the Thorn Throne', 1.5);
+  showCenterBanner('BATTLE!', '#FACC15', `vs ${profile.name} · ${getPlayStyleLabel(profile.playStyle)}`, 1.5);
   renderMatchScreen();
   startMatchClockAndLoop();
 }
@@ -281,7 +318,20 @@ function startMatchClockAndLoop(): void {
         if (bannerTimer <= 0) activeBanner = null;
       }
 
-      effects.update(dt);
+      if (emoteTimer > 0 && activeEmote) {
+        emoteTimer = Math.max(0, emoteTimer - dt);
+        activeEmote.alpha = emoteTimer < 0.35 ? emoteTimer / 0.35 : 1;
+        if (emoteTimer <= 0) activeEmote = null;
+      }
+
+      // Visual-only slow motion on tower collapse (never affects sim ticks or P2P sync!)
+      let visualDt = dt;
+      if (slowMoTimer > 0 && !effects.reducedMotion) {
+        slowMoTimer = Math.max(0, slowMoTimer - dt);
+        visualDt = dt * 0.35;
+      }
+
+      effects.update(visualDt);
       drawMatchCanvas(activeState, now / 1000);
       syncMatchHud(activeState);
       if (activeState.phase === 'finished' && !matchEndShown) {
@@ -296,11 +346,29 @@ function startMatchClockAndLoop(): void {
 }
 
 function processSimEvents(state: SimState): void {
+  const nowMs = performance.now();
+  const mePts = state.players[viewerTeam].points;
+  const oppPts = state.players[viewerTeam === 0 ? 1 : 0].points;
+
   for (const ev of state.events) {
     if (ev.type === 'card_deployed') {
       sound.playDeploy();
       effects.spawnRing(ev.x, ev.y, 1.35, ev.team === viewerTeam ? '#60A5FA' : '#FB923C', 0.34, 0.25);
       effects.spawnBurst(ev.x, ev.y, 8, '#FEF3C7', 2.2, 0.13);
+      if (ev.team === viewerTeam) {
+        const mastery = getCardMasteryInfo(appState.meta.cardMastery[ev.cardId] ?? 0);
+        if (mastery.level >= 3) {
+          effects.spawnMasteryDeploy(ev.x, ev.y, mastery.level);
+        }
+        matchCardPlays[ev.cardId] = (matchCardPlays[ev.cardId] ?? 0) + 1;
+        matchCardScore[ev.cardId] = (matchCardScore[ev.cardId] ?? 0) + 2 + CARDS[ev.cardId].cost * 0.4;
+        recentDeployTimestamps = [...recentDeployTimestamps.filter((t) => nowMs - t < 4000), nowMs];
+        if (recentDeployTimestamps.length === 3 && !activeBanner) {
+          showCenterBanner('BLITZ COMBO!', '#38BDF8', '3 cards chained fast', 1.25);
+        } else if (recentDeployTimestamps.length === 2 && nowMs - recentDeployTimestamps[0] < 2400 && !activeBanner) {
+          showCenterBanner('DOUBLE PLAY!', '#A78BFA', 'Pressing the lane!', 1.05);
+        }
+      }
     } else if (ev.type === 'spell_cast') {
       sound.playSpell(ev.cardId);
       const isMeteor = ev.cardId === 'meteor_cactus';
@@ -309,6 +377,18 @@ function processSimEvents(state: SimState): void {
       effects.spawnBurst(ev.x, ev.y, isMeteor ? 26 : 16, CARDS[ev.cardId].accentColor, isMeteor ? 3.8 : 3.0, 0.17);
       if (isMeteor) {
         effects.spawnDebris(ev.x, ev.y, 14, '#7C2D12', '#F97316', 3.4);
+      }
+      if (ev.team === viewerTeam) {
+        const mastery = getCardMasteryInfo(appState.meta.cardMastery[ev.cardId] ?? 0);
+        if (mastery.level >= 3) {
+          effects.spawnMasteryDeploy(ev.x, ev.y, mastery.level);
+        }
+        matchCardPlays[ev.cardId] = (matchCardPlays[ev.cardId] ?? 0) + 1;
+        matchCardScore[ev.cardId] = (matchCardScore[ev.cardId] ?? 0) + 2.5 + CARDS[ev.cardId].cost * 0.45;
+      }
+    } else if (ev.type === 'attack') {
+      if (ev.team === viewerTeam && ev.cardId) {
+        matchCardScore[ev.cardId] = (matchCardScore[ev.cardId] ?? 0) + 0.65;
       }
     } else if (ev.type === 'hit') {
       sound.playHit(ev.heavy);
@@ -326,6 +406,10 @@ function processSimEvents(state: SimState): void {
     } else if (ev.type === 'tower_destroyed') {
       sound.playTowerDown();
       effects.addTrauma(ev.lane === 'throne' ? 0.95 : 0.78);
+      // Visual-only dramatic slow motion when any tower falls
+      if (!effects.reducedMotion) {
+        slowMoTimer = ev.lane === 'throne' ? 0.95 : 0.68;
+      }
       effects.spawnRing(ev.x, ev.y, ev.lane === 'throne' ? 4.4 : 3.4, '#FDE047', 0.62, 0.4);
       effects.spawnDebris(ev.x, ev.y, ev.lane === 'throne' ? 32 : 22, '#B4834D', '#6E4C2B', 4.4);
       effects.spawnBurst(ev.x, ev.y, 26, '#F59E0B', 3.8, 0.22);
@@ -334,11 +418,13 @@ function processSimEvents(state: SimState): void {
         effects.spawnCrownFly(ev.x - 0.8, ev.y, isAllyPoint);
         effects.spawnCrownFly(ev.x, ev.y - 0.5, isAllyPoint);
         effects.spawnCrownFly(ev.x + 0.8, ev.y, isAllyPoint);
+        showCenterBanner(isAllyPoint ? 'THRONE CRUSHED!' : 'THRONE LOST', isAllyPoint ? '#FACC15' : '#FB923C', undefined, 1.6);
       } else {
         effects.spawnCrownFly(ev.x, ev.y, isAllyPoint);
+        const comeback = isAllyPoint && oppPts >= mePts && oppPts > 0;
         showCenterBanner(
-          isAllyPoint ? '+1 CROWN!' : 'TOWER LOST!',
-          isAllyPoint ? '#60A5FA' : '#FB923C',
+          isAllyPoint ? (comeback ? 'COMEBACK!' : '+1 CROWN!') : 'TOWER LOST!',
+          isAllyPoint ? (comeback ? '#34D399' : '#60A5FA') : '#FB923C',
           isAllyPoint ? 'Forward drop strip unlocked' : undefined,
           1.4,
         );
@@ -354,15 +440,15 @@ function processSimEvents(state: SimState): void {
 }
 
 export function renderMatchScreen(): void {
-  const diffShort = appState.botDifficulty === 'easy' ? 'Easy' : appState.botDifficulty === 'medium' ? 'Med' : 'Hard';
   const oppLabel =
     matchMode === 'bot'
-      ? `Bot · ${diffShort}`
+      ? currentBotProfile?.name ?? `Desert Bot`
       : viewerTeam === 0
         ? appState.lastLobbySnapshot?.guestName || 'Opponent'
         : appState.lastLobbySnapshot?.hostName || 'Opponent';
 
   const myLabel = appState.playerName || 'You';
+  const unlockedEmotes = getUnlockedEmotes(appState.meta.trophies);
 
   appRoot.innerHTML = `
     <main class="shell-frame match-shell">
@@ -409,6 +495,15 @@ export function renderMatchScreen(): void {
             <div class="sap-ticks">${'<span></span>'.repeat(10)}</div>
           </div>
           <span id="hud-double-sap" class="mono-num" style="font-size:0.78rem;font-weight:700;color:#fbbf24;min-width:24px;text-align:right;"></span>
+          <button type="button" id="btn-emote-toggle" class="emote-trigger-btn" aria-label="Show emotes">${escapeHtml(getEmoteById(appState.meta.selectedEmoteId).symbol)}</button>
+        </div>
+
+        <div class="emote-bar hidden" id="match-emote-bar">
+          ${unlockedEmotes
+            .map(
+              (em) => `<button type="button" class="emote-choice-btn" data-emote-id="${em.id}">${em.symbol} <span>${escapeHtml(em.label)}</span></button>`,
+            )
+            .join('')}
         </div>
 
         <div class="cards-row" id="hand-cards-row">
@@ -591,6 +686,23 @@ function setupMatchControls(): void {
     leaveMatchToMenu();
   });
 
+  document.getElementById('btn-emote-toggle')?.addEventListener('click', (e) => {
+    (e.currentTarget as HTMLButtonElement).blur();
+    emotePickerOpen = !emotePickerOpen;
+    document.getElementById('match-emote-bar')?.classList.toggle('hidden', !emotePickerOpen);
+  });
+
+  appRoot.querySelectorAll<HTMLButtonElement>('[data-emote-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const em = getEmoteById(btn.dataset.emoteId ?? 'salute');
+      sound.playUiClick();
+      activeEmote = { symbol: em.symbol, label: em.label, alpha: 1, team: viewerTeam };
+      emoteTimer = 1.9;
+      emotePickerOpen = false;
+      document.getElementById('match-emote-bar')?.classList.add('hidden');
+    });
+  });
+
   for (let i = 0; i < 4; i++) {
     const btn = document.getElementById(`hand-card-${i}`)!;
     btn.addEventListener('pointerdown', (ev) => {
@@ -761,7 +873,8 @@ function drawMatchCanvas(state: SimState, timeSec: number): void {
   const activeCardId =
     selectedHandIndex !== null ? state.players[viewerTeam].hand[selectedHandIndex] ?? null : null;
 
-  const activeArena = getActiveArena(appState.progression.wins, appState.meta.selectedArenaId);
+  const activeArena = getActiveArena(appState.progression.wins, appState.meta.selectedArenaId, appState.meta.trophies);
+  const towerSkin = getActiveTowerSkin(appState.meta.trophies, appState.meta.selectedTowerSkinId);
   renderArena(ctx, canvas.width, canvas.height, state, {
     viewerTeam,
     timeSec,
@@ -770,6 +883,8 @@ function drawMatchCanvas(state: SimState, timeSec: number): void {
     showPlacementZones: activeCardId,
     banner: activeBanner,
     arenaTheme: activeArena.theme,
+    playerTowerSkin: towerSkin,
+    emoteBubble: activeEmote,
   });
 }
 
@@ -855,6 +970,19 @@ function syncMatchHud(state: SimState): void {
   }
 }
 
+function pickBestCard(): { cardId: CardId; plays: number } | null {
+  let bestId: CardId | null = null;
+  let bestScore = -1;
+  for (const [id, score] of Object.entries(matchCardScore) as Array<[CardId, number | undefined]>) {
+    if ((score ?? 0) > bestScore) {
+      bestScore = score ?? 0;
+      bestId = id;
+    }
+  }
+  if (!bestId) return null;
+  return { cardId: bestId, plays: matchCardPlays[bestId] ?? 1 };
+}
+
 function showResultModal(state: SimState): void {
   setBodyState('gameover');
   const modal = document.getElementById('result-modal');
@@ -867,38 +995,45 @@ function showResultModal(state: SimState): void {
   const isDraw = state.winner === 'draw';
   const isMp = matchMode !== 'bot';
 
-  const reward = calculateMatchCoinReward({
+  // Anti-exploit guard: instant-quit / super-short MP matches without throne destruction grant no rewards
+  const rewardsEligible = !isMp || state.elapsed >= MIN_MP_REWARD_DURATION_SEC || state.endReason === 'throne';
+
+  const baseReward = calculateMatchCoinReward({
     mode: isMp ? 'mp' : 'bot',
     difficulty: appState.botDifficulty,
     won,
     draw: isDraw,
     crowns: me.points,
   });
+  const streakAfterWin = won ? appState.meta.stats.currentStreak + 1 : 0;
+  const streakBonus = rewardsEligible && won ? getWinStreakBonus(streakAfterWin) : 0;
+  const totalCoinsAwarded = rewardsEligible ? baseReward.total + streakBonus : 0;
 
   let newlyUnlockedArenaName: string | null = null;
   let completedQuestCount = 0;
+  let trophyDelta = 0;
+  let trophiesBefore = appState.meta.trophies;
+  let trophiesAfter = appState.meta.trophies;
+  let winChestEarned = false;
+  let masteryLevelUps: CardId[] = [];
+  const bestCard = pickBestCard();
 
   if (!matchRewardClaimed) {
     matchRewardClaimed = true;
-    const prevUnlockedCount = getUnlockedArenas(appState.progression.wins).length;
+    const prevUnlockedCount = getUnlockedArenas(appState.progression.wins, appState.meta.trophies).length;
     appState.progression = {
       ...appState.progression,
-      coins: appState.progression.coins + reward.total,
-      wins: appState.progression.wins + (won ? 1 : 0),
+      coins: appState.progression.coins + totalCoinsAwarded,
+      wins: appState.progression.wins + (won && rewardsEligible ? 1 : 0),
     };
     saveProgression(appState.progression);
 
-    const nextUnlocked = getUnlockedArenas(appState.progression.wins);
-    if (nextUnlocked.length > prevUnlockedCount) {
-      newlyUnlockedArenaName = nextUnlocked[nextUnlocked.length - 1].name;
-    }
-
-    const activeArena = getActiveArena(appState.progression.wins, appState.meta.selectedArenaId);
+    const activeArena = getActiveArena(appState.progression.wins, appState.meta.selectedArenaId, appState.meta.trophies);
     const oppName = isMp
       ? viewerTeam === 0
         ? appState.lastLobbySnapshot?.guestName || 'Opponent'
         : appState.lastLobbySnapshot?.hostName || 'Opponent'
-      : `Desert Bot (${appState.botDifficulty})`;
+      : currentBotProfile?.name ?? `Desert Bot`;
 
     const rec = recordMatchInMeta(appState.meta, {
       mode: isMp ? 'mp' : 'bot',
@@ -908,16 +1043,27 @@ function showResultModal(state: SimState): void {
       crowns: me.points,
       opponentCrowns: opp.points,
       durationSec: state.elapsed,
-      coinsEarned: reward.total,
+      coinsEarned: totalCoinsAwarded,
       arenaId: activeArena.id,
+      cardPlays: matchCardPlays,
+      rewardsEligible,
     });
     appState.meta = rec.nextMeta;
     completedQuestCount = rec.newlyCompletedQuests.length;
+    trophyDelta = rec.trophyDelta;
+    trophiesBefore = rec.trophiesBefore;
+    trophiesAfter = rec.trophiesAfter;
+    winChestEarned = rec.winChestEarned;
+    masteryLevelUps = rec.masteryLevelUps;
     saveMeta();
+
+    const nextUnlocked = getUnlockedArenas(appState.progression.wins, appState.meta.trophies);
+    if (nextUnlocked.length > prevUnlockedCount) {
+      newlyUnlockedArenaName = nextUnlocked[nextUnlocked.length - 1].name;
+    }
   }
 
   const headline = isDraw ? 'Exact Draw!' : won ? 'Victory!' : 'Defeat';
-
   const reasonLabel: Record<NonNullable<SimState['endReason']>, string> = {
     throne: 'Thorn Throne Destroyed',
     points: 'Most Crowns Claimed',
@@ -926,37 +1072,101 @@ function showResultModal(state: SimState): void {
     draw: 'Equal Tower HP% After Overtime',
   };
 
+  const nextMilestone = getNextTrophyMilestone(appState.meta);
+  const claimableMilestones = getClaimableTrophyMilestones(appState.meta);
+  const nextMilestonePct = nextMilestone
+    ? Math.min(1, Math.max(0, Math.max(appState.meta.trophies, appState.meta.bestTrophies) / nextMilestone.trophies))
+    : 1;
+  const winChestPct = appState.meta.winChestsReady > 0 ? 1 : appState.meta.winChestProgress / WIN_CHEST_TARGET;
   const canBuyWooden = appState.progression.coins >= CHESTS.wooden.coinCost;
+  const bestMastery = bestCard ? getCardMasteryInfo(appState.meta.cardMastery[bestCard.cardId] ?? 0) : null;
+  const reduced =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   card.innerHTML = `
-    <h2 style="margin:0;font-size:1.75rem;color:${won ? '#1d4ed8' : isDraw ? '#b45309' : '#b91c1c'};">${headline}</h2>
-    <p style="margin:0;font-size:0.9rem;color:var(--muted-ink);font-weight:600;">
-      ${state.endReason ? reasonLabel[state.endReason] : ''}
-    </p>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-      <div style="background:#eff6ff;border:2px solid #2563eb;border-radius:12px;padding:10px;">
-        <div style="font-size:0.75rem;font-weight:700;color:#1d4ed8;">Your Kingdom</div>
-        <div style="display:flex;justify-content:center;gap:4px;margin:6px 0;">${renderCrownRowHtml(me.points, '#F59E0B')}</div>
-        <div class="mono-num" style="font-size:1.3rem;font-weight:700;">${me.points} / 3</div>
+    <div style="display:flex;flex-direction:column;gap:2px;">
+      <h2 style="margin:0;font-size:1.7rem;color:${won ? '#1d4ed8' : isDraw ? '#b45309' : '#b91c1c'};">${headline}</h2>
+      <p style="margin:0;font-size:0.82rem;color:var(--muted-ink);font-weight:700;">
+        ${state.endReason ? reasonLabel[state.endReason] : ''}${!rewardsEligible ? ' · Short match (no rewards)' : ''}
+      </p>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="reward-score-box ally">
+        <div style="font-size:0.72rem;font-weight:700;color:#1d4ed8;">Your Kingdom</div>
+        <div style="display:flex;justify-content:center;gap:3px;margin:4px 0;">${renderCrownRowHtml(me.points, '#F59E0B')}</div>
+        <div class="mono-num" style="font-size:1.15rem;font-weight:800;">${me.points} / 3</div>
       </div>
-      <div style="background:#fff7ed;border:2px solid #d95d24;border-radius:12px;padding:10px;">
-        <div style="font-size:0.75rem;font-weight:700;color:#9a3412;">Opponent</div>
-        <div style="display:flex;justify-content:center;gap:4px;margin:6px 0;">${renderCrownRowHtml(opp.points, '#F59E0B')}</div>
-        <div class="mono-num" style="font-size:1.3rem;font-weight:700;">${opp.points} / 3</div>
+      <div class="reward-score-box opp">
+        <div style="font-size:0.72rem;font-weight:700;color:#9a3412;">Opponent</div>
+        <div style="display:flex;justify-content:center;gap:3px;margin:4px 0;">${renderCrownRowHtml(opp.points, '#F59E0B')}</div>
+        <div class="mono-num" style="font-size:1.15rem;font-weight:800;">${opp.points} / 3</div>
       </div>
     </div>
-    <div style="background:#fef3c7;border:2px solid #d97706;border-radius:12px;padding:10px;display:flex;justify-content:space-between;align-items:center;">
-      <div style="text-align:left;">
-        <div style="font-size:0.78rem;font-weight:700;color:#92400e;">Coins Earned</div>
-        <div style="font-size:0.72rem;color:#78350f;" class="mono-num">
-          Match +${reward.baseCoins} · Crowns +${reward.crownCoins}
+
+    <div class="reward-stat-strip">
+      <div class="reward-pill coins">
+        <span class="reward-pill-label">Coins Earned</span>
+        <span class="coin-readout mono-num" style="font-size:1.15rem;color:#92400e;">
+          ${getCoinSvg()}
+          <span id="rw-coins-val">+${reduced ? totalCoinsAwarded : 0}</span>
+        </span>
+        <span class="mono-num" style="font-size:0.65rem;color:#78350f;">
+          Match +${rewardsEligible ? baseReward.baseCoins : 0} · 👑 +${rewardsEligible ? baseReward.crownCoins : 0}${streakBonus > 0 ? ` · 🔥 +${streakBonus}` : ''}
+        </span>
+      </div>
+
+      <div class="reward-pill trophies">
+        <span class="reward-pill-label">${escapeHtml(getRankTitle(trophiesAfter))}</span>
+        <span class="mono-num" style="font-size:1.15rem;font-weight:800;color:${trophyDelta >= 0 ? '#1d4ed8' : '#b91c1c'};">
+          🏆 <span id="rw-trophy-val">${reduced ? trophiesAfter : trophiesBefore}</span>
+          <small style="font-size:0.76rem;">(${trophyDelta >= 0 ? '+' : ''}${trophyDelta})</small>
+        </span>
+        <span style="font-size:0.65rem;color:var(--muted-ink);font-weight:700;">
+          ${appState.meta.stats.currentStreak >= 2 ? `🔥 ${appState.meta.stats.currentStreak} Win Streak` : 'Keep pushing!'}
+        </span>
+      </div>
+    </div>
+
+    <div class="reward-bars-panel">
+      <div class="rw-bar-row">
+        <div class="rw-bar-head">
+          <span>Trophy Road ${nextMilestone ? `· ${escapeHtml(nextMilestone.reward.label)}` : '· Complete'}</span>
+          <span class="mono-num">${claimableMilestones.length > 0 ? 'READY!' : nextMilestone ? `${Math.max(trophiesAfter, appState.meta.bestTrophies)}/${nextMilestone.trophies}` : 'MAX'}</span>
         </div>
+        <div class="rw-bar-track"><div class="rw-bar-fill blue" id="rw-road-fill" style="transform:scaleX(${reduced ? nextMilestonePct.toFixed(3) : '0'});"></div></div>
       </div>
-      <div class="coin-readout mono-num" style="font-size:1.2rem;color:#92400e;">
-        ${getCoinSvg()}
-        <span>+${reward.total}</span>
+
+      <div class="rw-bar-row">
+        <div class="rw-bar-head">
+          <span>Win Chest ${appState.meta.winChestsReady > 0 ? `· ${appState.meta.winChestsReady} Ready!` : ''}</span>
+          <span class="mono-num">${appState.meta.winChestsReady > 0 ? '3/3' : `${appState.meta.winChestProgress}/${WIN_CHEST_TARGET}`}</span>
+        </div>
+        <div class="rw-bar-track"><div class="rw-bar-fill gold" id="rw-chest-fill" style="transform:scaleX(${reduced ? winChestPct.toFixed(3) : '0'});"></div></div>
       </div>
     </div>
+
+    ${
+      bestCard && bestMastery
+        ? `
+          <div class="mvp-card-row ${bestMastery.hasGoldBorder ? 'mastery-gold' : ''}" style="border-color:${bestMastery.hasGoldBorder ? '#eab308' : RARITY_META[CARDS[bestCard.cardId].rarity].borderTint};">
+            <div class="mvp-art">${getCardArtSvg(bestCard.cardId)}</div>
+            <div style="min-width:0;text-align:left;">
+              <div style="font-size:0.68rem;font-weight:800;color:#b45309;text-transform:uppercase;letter-spacing:0.04em;">
+                Best Card · Played ${bestCard.plays}×
+              </div>
+              <div style="font-size:0.9rem;font-weight:800;color:var(--ink);">${escapeHtml(CARDS[bestCard.cardId].name)}</div>
+              <div class="mono-num" style="font-size:0.68rem;font-weight:700;color:var(--muted-ink);">
+                Mastery: ${bestMastery.label} (${bestMastery.plays}${bestMastery.nextTarget ? `/${bestMastery.nextTarget}` : ' MAX'})${masteryLevelUps.includes(bestCard.cardId) ? ' · LEVEL UP!' : ''}
+              </div>
+            </div>
+          </div>
+        `
+        : ''
+    }
+
     ${
       newlyUnlockedArenaName
         ? `<div class="unlock-callout">New Arena Unlocked: <strong>${escapeHtml(newlyUnlockedArenaName)}</strong></div>`
@@ -964,21 +1174,75 @@ function showResultModal(state: SimState): void {
     }
     ${
       completedQuestCount > 0
-        ? `<div class="unlock-callout quest">${completedQuestCount} Daily ${completedQuestCount === 1 ? 'Quest' : 'Quests'} ready to claim on the Battle tab!</div>`
+        ? `<div class="unlock-callout quest">${completedQuestCount} Daily ${completedQuestCount === 1 ? 'Quest' : 'Quests'} ready to claim!</div>`
         : ''
     }
-    <button type="button" id="btn-result-again" class="btn btn-battle" data-start="true">
+
+    ${
+      winChestEarned || appState.meta.winChestsReady > 0
+        ? `<button type="button" id="btn-result-free-chest" class="btn btn-primary" style="background:linear-gradient(180deg,#f59e0b 0%,#d97706 100%);border-color:#78350f;">Open Free Win Chest (${appState.meta.winChestsReady})</button>`
+        : ''
+    }
+
+    <button type="button" id="btn-result-again" class="btn btn-battle" data-start="true" style="min-height:50px;font-size:1.08rem;">
       ${isMp ? 'Request Rematch' : 'Play Again'}
     </button>
-    ${
-      !isMp && canBuyWooden
-        ? `<button type="button" id="btn-result-shop" class="btn btn-primary">Open Shop (${appState.progression.coins} Coins)</button>`
-        : ''
-    }
-    <button type="button" id="btn-result-menu" class="btn btn-secondary">Main Menu</button>
+    <div style="display:grid;grid-template-columns:${!isMp && canBuyWooden ? '1fr 1fr' : '1fr'};gap:8px;">
+      ${
+        !isMp && canBuyWooden
+          ? `<button type="button" id="btn-result-shop" class="btn btn-secondary btn-sm" style="min-height:40px;">Shop (${appState.progression.coins})</button>`
+          : ''
+      }
+      <button type="button" id="btn-result-menu" class="btn btn-secondary btn-sm" style="min-height:40px;">Main Menu</button>
+    </div>
   `;
 
   modal.classList.remove('hidden');
+
+  if (!reduced) {
+    const startTs = performance.now();
+    const dur = 760;
+    const coinsEl = document.getElementById('rw-coins-val');
+    const trophyEl = document.getElementById('rw-trophy-val');
+    const roadFill = document.getElementById('rw-road-fill');
+    const chestFill = document.getElementById('rw-chest-fill');
+    const tickAnim = (now: number) => {
+      const p = Math.min(1, (now - startTs) / dur);
+      const ease = 1 - Math.pow(1 - p, 3);
+      if (coinsEl) coinsEl.textContent = `+${Math.round(totalCoinsAwarded * ease)}`;
+      if (trophyEl) trophyEl.textContent = String(Math.round(trophiesBefore + (trophiesAfter - trophiesBefore) * ease));
+      if (roadFill) roadFill.style.transform = `scaleX(${(nextMilestonePct * ease).toFixed(3)})`;
+      if (chestFill) chestFill.style.transform = `scaleX(${(winChestPct * ease).toFixed(3)})`;
+      if (p < 1) {
+        rewardCountRafId = requestAnimationFrame(tickAnim);
+      } else {
+        rewardCountRafId = null;
+      }
+    };
+    rewardCountRafId = requestAnimationFrame(tickAnim);
+  }
+
+  document.getElementById('btn-result-free-chest')?.addEventListener('click', () => {
+    if (appState.activeChestOverlay) return;
+    const nextMeta = consumeWinChest(appState.meta);
+    if (!nextMeta) return;
+    appState.meta = recordChestOpenedInMeta(nextMeta);
+    saveMeta();
+    const res = openFreeChest(appState.progression, 'wooden');
+    appState.progression = res.nextState;
+    saveProgression(appState.progression);
+    appState.activeChestOverlay = launchChestOpening(res, sound, () => {
+      appState.activeChestOverlay = null;
+      const btn = document.getElementById('btn-result-free-chest') as HTMLButtonElement | null;
+      if (btn) {
+        if (appState.meta.winChestsReady > 0) {
+          btn.textContent = `Open Free Win Chest (${appState.meta.winChestsReady})`;
+        } else {
+          btn.remove();
+        }
+      }
+    });
+  });
 
   document.getElementById('btn-result-again')!.addEventListener('click', (e) => {
     sound.playUiClick();
